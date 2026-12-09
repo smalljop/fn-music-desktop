@@ -11,16 +11,19 @@ files:
   - package.json
 asar: true
 afterPack: scripts/after-pack.mjs
-electronDist: node_modules/electron/dist
 asarUnpack:
   - resources/**/*
 mac:
   category: public.app-category.music
   icon: resources/icon.icns
+  artifactName: fn-music-${version}-mac-${arch}.${ext}
   target:
+    - target: dmg
+      arch:
+        - universal
     - target: dir
       arch:
-        - arm64
+        - universal
   identity: null
   hardenedRuntime: false
   gatekeeperAssess: false

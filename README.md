@@ -85,7 +85,7 @@
 
 ## 安装与首次使用
 
-> 当前默认构建为 **Apple Silicon（M1 / M2 / M3 / M4，`arm64`）** 版本。
+> 提供 **Universal 通用安装包**，原生同时支持 **Apple Silicon（M1 / M2 / M3 / M4）** 与 **Intel（x64）** 芯片 Mac。
 
 1. **安装应用**：下载 `.dmg` 后，将「飞牛音乐」拖入 `应用程序（Applications）` 文件夹。
 2. **首次打开如提示「“飞牛音乐”已损坏，无法打开」**：由于本项目未购买 Apple 开发者公证，macOS 会拦截下载的未公证应用。在「终端」执行以下命令解除隔离属性后即可正常打开：
@@ -127,12 +127,12 @@ pnpm run build
 # 构建并本地启动客户端
 pnpm start
 
-# 打包 macOS arm64 .app（含 Info.plist 绑定签名校验）
+# 打包 macOS arm64 .app（本地快速调试，含自动签名校验）
 pnpm run pack:mac
 
-# 打包 macOS arm64 .dmg 与 .app（内置 afterPack 自动签名校验）
+# 打包 macOS Universal 通用版 .dmg（同时支持 M 芯片与 Intel 芯片）
 pnpm run dist:mac
 
-# 或使用一键发布打包脚本（自动执行单元测试 + 构建 + 签名校验 + 生成 .dmg）
+# 或使用一键发布打包脚本（自动执行单元测试 + 构建 + 签名校验 + 生成 Universal .dmg）
 bash scripts/build-mac.sh
 ```

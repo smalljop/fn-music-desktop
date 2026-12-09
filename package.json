@@ -13,8 +13,8 @@
     "build": "tsc --noEmit && pnpm run build:electron && pnpm run build:renderer",
     "start": "pnpm run build && electron .",
     "test": "vitest run",
-    "pack:mac": "pnpm run build && electron-builder --mac dir",
-    "dist:mac": "pnpm run build && electron-builder --mac dmg dir"
+    "pack:mac": "pnpm run build && electron-builder --mac dir --arm64",
+    "dist:mac": "pnpm run build && electron-builder --mac dmg --universal"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

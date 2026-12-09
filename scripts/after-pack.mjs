@@ -10,6 +10,10 @@ export default async function afterPack(context) {
   if (context.electronPlatformName !== 'darwin') {
     return;
   }
+  // 跳过 Universal 合并前的临时子架构目录（如 mac-universal-arm64-temp / mac-universal-x64-temp），仅对最终 .app 签名
+  if (context.appOutDir.endsWith('-temp') || context.appOutDir.includes('--')) {
+    return;
+  }
   const appName = `${context.packager.appInfo.productFilename}.app`;
   const appBundlePath = join(context.appOutDir, appName);
   signMacAppBundle(appBundlePath);
