@@ -6,6 +6,22 @@
 
 ---
 
+## 界面预览
+
+### 主窗口（macOS 沉浸式融合顶栏 & 官方液态玻璃）
+![主窗口预览](docs/screenshots/main-window.jpg)
+
+### 专业 10 段音效中心（EQ 浮层面板）
+![10 段音效面板预览](docs/screenshots/audio-eq.jpg)
+
+### 菜单栏控制弹窗 & macOS 偏好设置
+
+| 菜单栏毛玻璃控制弹窗 | 偏好设置（即时生效） |
+| :---: | :---: |
+| <img src="docs/screenshots/tray-popover.jpg" alt="菜单栏控制弹窗" width="320" /> | <img src="docs/screenshots/settings.jpg" alt="偏好设置" width="520" /> |
+
+---
+
 ## 为什么做这个版本？（和其他第三方客户端的区别）
 
 市面上的第三方音乐客户端大多需要重新调用接口、自己从零画一套页面，往往功能残缺、体验割裂，而且飞牛官方每次更新新特性都要苦等第三方适配。
