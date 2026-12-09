@@ -77,6 +77,11 @@ export class SpectrumReporter {
     this.syncTimer();
   }
 
+  dispose(): void {
+    this.started = false;
+    this.stopTimer();
+  }
+
   /** 播放状态变化时调用：恢复播放立即启动采样，暂停则补发全零帧并停表 */
   notifyPlaybackChange(): void {
     if (!this.started || !this.active) return;

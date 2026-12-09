@@ -1,19 +1,26 @@
+import { resolveAppDisplayName } from '../../../shared/branding';
 import type { AppConfig, VibrancyMode, VisualizerStyleId } from '../../../shared/types';
 import { VISUALIZER_STYLE_PRESETS } from '../../../shared/visualizer';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/Select';
 import { Switch } from '../../components/ui/Switch';
+import { AppBrandingCard } from '../components/AppBrandingCard';
 import { SettingCard, SettingRow } from '../components/SettingRow';
 
 interface AppearanceTabProps {
   config: AppConfig;
-  patchConfig: (partial: Partial<AppConfig>, toast?: string) => Promise<void>;
+  patchConfig: (partial: Partial<AppConfig>, toast?: string | null) => Promise<void>;
+  showToast: (msg: string, isError?: boolean) => void;
 }
 
-export function AppearanceTab({ config, patchConfig }: AppearanceTabProps) {
+export function AppearanceTab({ config, patchConfig, showToast }: AppearanceTabProps) {
+  const displayName = resolveAppDisplayName(config.customAppName);
+
   return (
     <div className="space-y-4">
+      <AppBrandingCard config={config} patchConfig={patchConfig} showToast={showToast} />
+
       <SettingCard title="macOS 原生融合与系统集成">
-        <SettingRow label="开机自动启动飞牛音乐" description="登录 macOS 时自动在后台启动">
+        <SettingRow label={`开机自动启动${displayName}`} description="登录 macOS 时自动在后台启动">
           <Switch
             checked={config.autostart}
             onCheckedChange={(checked) => void patchConfig({ autostart: checked })}

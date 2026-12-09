@@ -158,7 +158,19 @@ export function installMediaElementHook(ctx: MediaElementHookContext): MediaElem
         const audioCtx = Reflect.construct(target, args, newTarget) as SinkCapableAudioContext;
         pruneClosedAudioContexts();
         trackedAudioContexts.add(audioCtx);
-        audioEngine.registerContext(audioCtx);
+        // 监听 AudioContext 关闭事件及时释放强引用，避免泄漏耗尽 Chromium/CoreAudio 音频线程上限；
+        // 音效链改为在节点实际 connect(ctx.destination) 时按需懒创建，避免临时上下文白建音频图
+        if (typeof audioCtx.addEventListener === 'function') {
+          const onStateChange = () => {
+            if (audioCtx.state === 'closed') {
+              trackedAudioContexts.delete(audioCtx);
+              if (typeof audioCtx.removeEventListener === 'function') {
+                audioCtx.removeEventListener('statechange', onStateChange);
+              }
+            }
+          };
+          audioCtx.addEventListener('statechange', onStateChange);
+        }
         if (preferredSinkId) {
           void applySinkToTarget(audioCtx, preferredSinkId);
         }

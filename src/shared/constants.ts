@@ -3,6 +3,8 @@
  */
 
 export const APP_DISPLAY_NAME = '飞牛音乐';
+export const APP_DEV_DISPLAY_NAME = '飞牛音乐 Dev';
+export const MAX_CUSTOM_APP_NAME_LENGTH = 32;
 export const APP_VERSION = 'v0.1';
 export const APP_DEVELOPER = 'wang';
 export const APP_DEVELOPER_EMAIL = '250543222@qq.com';
@@ -146,6 +148,8 @@ export const IPC_CHANNELS = {
   MINI_PLAYER_VISIBILITY_CHANGED: 'mini-player:visibility-changed',
   APP_QUIT: 'app:quit',
   APP_OPEN_EXTERNAL: 'app:open-external',
+  APP_PICK_CUSTOM_ICON: 'app:pick-custom-icon',
+  APP_GET_CUSTOM_ICON_PREVIEW: 'app:get-custom-icon-preview',
   UPDATE_CHECK: 'update:check',
   LYRICS_SET_VISIBLE: 'lyrics:set-visible',
   LYRICS_FETCH_ONLINE: 'lyrics:fetch-online',

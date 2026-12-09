@@ -15,6 +15,7 @@ export function resolveBridgeOptions(
     miniPlayerVisible: raw?.miniPlayerVisible ?? false,
     sleepTimer: raw?.sleepTimer ?? { mode: 'off', remainingSec: 0, endAtMs: null },
     spectrumActive: raw?.spectrumActive ?? false,
+    windowVisible: raw?.windowVisible ?? true,
   };
 }
 

@@ -8,6 +8,7 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react';
+import { resolveAppDisplayName } from '../../shared/branding';
 import { APP_DISPLAY_NAME, APP_VERSION } from '../../shared/constants';
 import type { ProbeAttempt } from '../../shared/types';
 import { normalizeMusicUrl } from '../../shared/url';
@@ -23,8 +24,10 @@ const EQUALIZER_DELAYS = ['0ms', '160ms', '320ms', '120ms', '260ms'] as const;
 
 export function LauncherApp() {
   useSyncTheme();
+  const [displayName, setDisplayName] = useState(APP_DISPLAY_NAME);
+  const [customIconUrl, setCustomIconUrl] = useState('');
   const [phase, setPhase] = useState<ConnectionPhase>('probing');
-  const [status, setStatus] = useState('正在连接飞牛音乐...');
+  const [status, setStatus] = useState(`正在连接${APP_DISPLAY_NAME}...`);
   const [subStatus, setSubStatus] = useState('自动探测局域网直连与外网线路');
   const [attempts, setAttempts] = useState<ProbeAttempt[]>([]);
   const [fallbackUrl, setFallbackUrl] = useState('');
@@ -44,13 +47,21 @@ export function LauncherApp() {
     setSubStatus('自动探测局域网直连与外网线路');
 
     const config = await window.fnMusic.getConfig();
+    const resolvedName = resolveAppDisplayName(config.customAppName);
+    setDisplayName(resolvedName);
+    setStatus(`正在连接${resolvedName}...`);
+    if (config.customDockIconPath) {
+      void window.fnMusic.getCustomIconPreview('dock').then((url) => setCustomIconUrl(url));
+    } else {
+      setCustomIconUrl('');
+    }
     const targetFallback = config.lanUrl || config.wanUrl || '';
     setFallbackUrl(targetFallback);
 
     if (!targetFallback) {
       setPhase('setup');
-      setStatus('欢迎使用飞牛音乐');
-      setSubStatus('首次使用请填写你的 NAS 飞牛音乐访问地址，支持局域网直连与外网兜底');
+      setStatus(`欢迎使用${resolvedName}`);
+      setSubStatus(`首次使用请填写你的 NAS ${resolvedName}访问地址，支持局域网直连与外网兜底`);
       return;
     }
 
@@ -60,7 +71,7 @@ export function LauncherApp() {
       const initialReason = new URLSearchParams(window.location.search).get('reason')?.trim();
       if (initialReason) {
         setPhase('failed');
-        setStatus('飞牛音乐连接中断');
+        setStatus(`${resolvedName}连接中断`);
         setSubStatus(initialReason);
         setCanDirect(true);
         return;
@@ -133,7 +144,7 @@ export function LauncherApp() {
   const handleDirectEnter = () => {
     if (!fallbackUrl) return;
     setPhase('probing');
-    setStatus('正在直接载入飞牛音乐...');
+    setStatus(`正在直接载入${displayName}...`);
     setSubStatus(fallbackUrl);
     void window.fnMusic.navigateToUrl(fallbackUrl);
   };
@@ -176,19 +187,23 @@ export function LauncherApp() {
 
           <div
             className={cn(
-              'relative flex h-[76px] w-[76px] items-center justify-center rounded-[24px] border border-white/20 bg-gradient-to-br from-brand via-brand to-brand-hover shadow-[0_18px_48px_rgba(var(--color-brand-rgb,249,61,99),0.42),inset_0_1px_1px_rgba(255,255,255,0.4)] transition-transform duration-500',
+              'relative flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-[24px] border border-white/20 bg-gradient-to-br from-brand via-brand to-brand-hover shadow-[0_18px_48px_rgba(var(--color-brand-rgb,249,61,99),0.42),inset_0_1px_1px_rgba(255,255,255,0.4)] transition-transform duration-500',
               phase === 'connected' && 'scale-105',
               phase === 'failed' && 'from-white/12 via-white/8 to-white/6 shadow-[0_14px_36px_rgba(0,0,0,0.45)]',
             )}
           >
-            <Music2 className="h-9 w-9 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.25)]" strokeWidth={1.85} />
+            {customIconUrl ? (
+              <img src={customIconUrl} alt={displayName} className="h-full w-full object-cover" />
+            ) : (
+              <Music2 className="h-9 w-9 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.25)]" strokeWidth={1.85} />
+            )}
           </div>
         </div>
 
         {/* 品牌标题与版本标识 */}
         <div className="flex items-center gap-2">
           <h1 className="text-[22px] font-semibold tracking-tight text-white/95">
-            {APP_DISPLAY_NAME}
+            {displayName}
           </h1>
           <span className="rounded-full border border-white/[0.12] bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-white/65 tabular-nums">
             {APP_VERSION}
@@ -326,7 +341,7 @@ export function LauncherApp() {
 
       {/* 底部极简标识 */}
       <footer className="pointer-events-none fixed inset-x-0 bottom-5 text-center text-[11px] tracking-wide text-white/25">
-        {APP_DISPLAY_NAME} macOS 桌面增强版
+        {displayName} macOS 桌面增强版
       </footer>
     </div>
   );

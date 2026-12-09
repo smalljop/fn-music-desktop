@@ -56,11 +56,22 @@ function createMockAudioContext(options: { silent?: boolean; state?: AudioContex
   const resume = vi.fn(async () => {
     ctx.state = 'running';
   });
+  const stateListeners = new Set<() => void>();
   const ctx = {
     state: options.state ?? ('running' as AudioContextState),
     currentTime: 10,
     destination: { kind: 'destination' },
     resume,
+    addEventListener: vi.fn((type: string, fn: () => void) => {
+      if (type === 'statechange') stateListeners.add(fn);
+    }),
+    removeEventListener: vi.fn((type: string, fn: () => void) => {
+      if (type === 'statechange') stateListeners.delete(fn);
+    }),
+    emitClosed() {
+      ctx.state = 'closed';
+      for (const fn of Array.from(stateListeners)) fn();
+    },
     createGain: vi.fn(() => {
       const node = { gain: createMockParam(1), connect: vi.fn(), disconnect: vi.fn() };
       createdGains.push(node);
@@ -84,7 +95,7 @@ function createMockAudioContext(options: { silent?: boolean; state?: AudioContex
     createAnalyser: vi.fn(() => analyser),
   };
 
-  return { ctx: ctx as unknown as AudioContext, createdFilters, createdGains, compressor, analyser, resume };
+  return { ctx: ctx as unknown as AudioContext, createdFilters, createdGains, compressor, analyser, resume, emitClosed: ctx.emitClosed };
 }
 
 describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
@@ -294,6 +305,75 @@ describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
       expect(report).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('AudioContext 关闭触发 statechange 后自动释放强引用链，避免上下文泄漏', () => {
+    const engine = new AudioEffectsEngine(createDefaultAudioEffectsConfig());
+    const { ctx, emitClosed } = createMockAudioContext();
+
+    engine.registerContext(ctx);
+    expect(engine.getActiveChainCount()).toBe(1);
+
+    emitClosed();
+    expect(engine.getActiveChainCount()).toBe(0);
+  });
+
+  it('AudioNode.prototype.disconnect(ctx.destination) 对称重定向至 inputGain 且不抛 InvalidAccessError', () => {
+    const origAudioNode = globalThis.AudioNode;
+    const rawConnect = vi.fn(function (this: unknown, dst: unknown) {
+      return dst;
+    });
+    const rawDisconnect = vi.fn(function (this: { connectedTo?: unknown }, dst?: unknown) {
+      if (dst && dst !== this.connectedTo) {
+        const err = new Error('not connected');
+        err.name = 'InvalidAccessError';
+        throw err;
+      }
+    });
+
+    class FakeAudioNode {
+      context: AudioContext;
+      connectedTo: unknown = null;
+      constructor(context: AudioContext) {
+        this.context = context;
+      }
+      connect(dst: unknown) {
+        this.connectedTo = dst;
+        return rawConnect.call(this, dst);
+      }
+      disconnect(dst?: unknown) {
+        return rawDisconnect.call(this, dst);
+      }
+    }
+
+    Object.defineProperty(globalThis, 'AudioNode', {
+      configurable: true,
+      value: FakeAudioNode,
+    });
+
+    try {
+      const engine = new AudioEffectsEngine(createDefaultAudioEffectsConfig());
+      engine.installNodeHook();
+
+      const { ctx, createdGains } = createMockAudioContext();
+      const sourceNode = new FakeAudioNode(ctx);
+
+      // 宿主连接至 destination，被重定向到 inputGain
+      sourceNode.connect(ctx.destination);
+      expect(createdGains).toHaveLength(2);
+      const [inputGain] = createdGains;
+      expect(rawConnect).toHaveBeenCalledWith(inputGain);
+
+      // 宿主断开 destination，被对称重定向至 inputGain，不应抛出 InvalidAccessError
+      sourceNode.connectedTo = inputGain;
+      expect(() => sourceNode.disconnect(ctx.destination)).not.toThrow();
+      expect(rawDisconnect).toHaveBeenCalledWith(inputGain);
+    } finally {
+      Object.defineProperty(globalThis, 'AudioNode', {
+        configurable: true,
+        value: origAudioNode,
+      });
     }
   });
 });

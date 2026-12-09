@@ -6,6 +6,7 @@ import type {
   AppConfig,
   AudioEffectsConfig,
   BridgeRuntimeOptions,
+  CustomIconTarget,
   PlaybackState,
   PlayerCommandPayload,
   SleepTimerCommand,
@@ -16,6 +17,7 @@ import { probeNasEndpoints } from '../network/NetworkService';
 import type { UpdateService } from '../network/UpdateService';
 import type { PlaybackStore } from '../state/PlaybackStore';
 import type { SleepTimerService } from '../state/SleepTimerService';
+import type { CustomIconService } from '../system/CustomIconService';
 import type { ShortcutManager } from '../system/ShortcutManager';
 import type { MainWindow } from '../windows/MainWindow';
 import type { MiniPlayerWindow } from '../windows/MiniPlayerWindow';
@@ -28,6 +30,7 @@ export interface IpcDependencies {
   sleepTimerService: SleepTimerService;
   onlineLyricService: OnlineLyricService;
   updateService: UpdateService;
+  customIconService: CustomIconService;
   shortcutManager: ShortcutManager;
   mainWindow: MainWindow;
   miniPlayerWindow: MiniPlayerWindow;
@@ -47,6 +50,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     sleepTimerService,
     onlineLyricService,
     updateService,
+    customIconService,
     shortcutManager,
     mainWindow,
     miniPlayerWindow,
@@ -79,6 +83,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       miniPlayerVisible: miniPlayerWindow.isVisible(),
       sleepTimer: sleepTimerService.getState(),
       spectrumActive: popoverWindow.isVisible() || miniPlayerWindow.isVisible(),
+      windowVisible: mainWindow.isVisible(),
     };
     event.returnValue = options;
   });
@@ -88,7 +93,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   const FN_AUTHX_API_KEY = '6D5602D4-A342-4799-A0F0-BB795E7167D0';
   const md5 = (input: string) => createHash('md5').update(input).digest('hex');
 
-  ipcMain.on(IPC_CHANNELS.BRIDGE_SIGN_AUTHX, (event, pathname: string, query: string) => {
+  ipcMain.handle(IPC_CHANNELS.BRIDGE_SIGN_AUTHX, (_event, pathname: string, query: string) => {
     const safePath = typeof pathname === 'string' ? pathname : '';
     const safeQuery = typeof query === 'string' ? query : '';
     const nonce = String(Math.floor(Math.random() * 9e5) + 1e5);
@@ -100,7 +105,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       decodedQuery = safeQuery;
     }
     const raw = [FN_AUTHX_SECRET, safePath, nonce, timestamp, md5(decodedQuery), FN_AUTHX_API_KEY].join('_');
-    event.returnValue = `nonce=${nonce}&timestamp=${timestamp}&sign=${md5(raw)}`;
+    return `nonce=${nonce}&timestamp=${timestamp}&sign=${md5(raw)}`;
   });
 
   // NAS 内外网探测与跳转
@@ -200,6 +205,20 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return;
     }
     await shell.openExternal(url.trim());
+  });
+
+  ipcMain.handle(IPC_CHANNELS.APP_PICK_CUSTOM_ICON, (_event, target: CustomIconTarget) => {
+    if (target !== 'dock' && target !== 'tray') {
+      return { cancelled: true, error: '无效的图标目标' };
+    }
+    return customIconService.pickAndSaveIcon(target, settingsWindow.getWindow());
+  });
+
+  ipcMain.handle(IPC_CHANNELS.APP_GET_CUSTOM_ICON_PREVIEW, (_event, target: CustomIconTarget) => {
+    if (target !== 'dock' && target !== 'tray') {
+      return '';
+    }
+    return customIconService.getIconPreviewDataUrl(target);
   });
 
   ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, () => updateService.checkForUpdates());

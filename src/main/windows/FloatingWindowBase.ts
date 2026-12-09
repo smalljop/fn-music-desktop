@@ -59,7 +59,8 @@ export abstract class FloatingWindowBase {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: false,
-        backgroundThrottling: false,
+        // 允许隐藏态后台节流：确保 win.hide() 后 Chromium 原生暂停 VSync/rAF 并触发 document.hidden，杜绝常驻浮窗后台空转
+        backgroundThrottling: true,
       },
     });
 
@@ -113,31 +114,29 @@ export abstract class FloatingWindowBase {
   }
 
   /**
-   * 仅在窗口可见时广播播放状态与睡眠定时，避免隐藏常驻窗口持续触发 IPC 与 React 重渲染；
+   * 仅在窗口可见时广播状态，避免隐藏常驻窗口持续触发 IPC 与 React 重渲染；
    * 窗口重新显示时由 show 回调立即补发最新快照。
    */
-  broadcastPlaybackState(state: PlaybackState, force = false): void {
+  protected sendToWindow(channel: string, payload: unknown, force = false): void {
     if (this.win && !this.win.isDestroyed() && (force || this.win.isVisible())) {
-      this.win.webContents.send(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, state);
+      this.win.webContents.send(channel, payload);
     }
   }
 
-  broadcastConfig(config: AppConfig): void {
-    if (this.win && !this.win.isDestroyed()) {
-      this.win.webContents.send(IPC_CHANNELS.CONFIG_UPDATED, config);
-    }
+  broadcastPlaybackState(state: PlaybackState, force = false): void {
+    this.sendToWindow(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, state, force);
+  }
+
+  broadcastConfig(config: AppConfig, force = false): void {
+    this.sendToWindow(IPC_CHANNELS.CONFIG_UPDATED, config, force);
   }
 
   broadcastSleepTimer(state: SleepTimerState, force = false): void {
-    if (this.win && !this.win.isDestroyed() && (force || this.win.isVisible())) {
-      this.win.webContents.send(IPC_CHANNELS.SLEEP_TIMER_UPDATED, state);
-    }
+    this.sendToWindow(IPC_CHANNELS.SLEEP_TIMER_UPDATED, state, force);
   }
 
   broadcastSpectrum(bars: number[]): void {
-    if (this.win && !this.win.isDestroyed() && this.win.isVisible()) {
-      this.win.webContents.send(IPC_CHANNELS.AUDIO_SPECTRUM_UPDATED, bars);
-    }
+    this.sendToWindow(IPC_CHANNELS.AUDIO_SPECTRUM_UPDATED, bars, false);
   }
 
   markQuitting(): void {

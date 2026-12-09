@@ -54,7 +54,7 @@ interface ManagedSlot {
   currentAnchor: HTMLElement | null;
 }
 
-const DEFAULT_OBSERVE_DEBOUNCE_MS = 80;
+const DEFAULT_OBSERVE_DEBOUNCE_MS = 160;
 const MOUNT_MODE_ATTR = 'data-fn-mount-mode';
 
 function resolveTargetElement(resolver: DomTargetResolver): HTMLElement | null {
@@ -128,6 +128,12 @@ export class DomInjector {
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
   private isSyncing = false;
+  private externalHidden = false;
+  private pendingSyncOnVisible = false;
+  private visibilityListenerAttached = false;
+  private readonly handleVisibilityChange = () => {
+    this.syncVisibilityState();
+  };
 
   constructor(options: DomInjectorOptions = {}) {
     this.debounceMs = options.observeDebounceMs ?? DEFAULT_OBSERVE_DEBOUNCE_MS;
@@ -170,8 +176,13 @@ export class DomInjector {
     this.started = true;
 
     const bootstrap = () => {
-      this.sync();
-      this.attachObserver();
+      if (this.isEffectivelyHidden()) {
+        this.pendingSyncOnVisible = true;
+      } else {
+        this.sync();
+        this.attachObserver();
+      }
+      this.attachVisibilityListener();
     };
 
     if (document.readyState === 'loading') {
@@ -181,17 +192,30 @@ export class DomInjector {
     }
   }
 
+  /** 由外部窗口可见性控制器同步隐藏态（弥补 backgroundThrottling: false 下 document.hidden 不可靠的问题） */
+  setExternalHidden(hidden: boolean): void {
+    const next = Boolean(hidden);
+    if (this.externalHidden === next) return;
+    this.externalHidden = next;
+    this.syncVisibilityState();
+  }
+
   /** 停止监听并清理待执行定时器 */
   stop(): void {
     this.started = false;
+    this.pendingSyncOnVisible = false;
     if (this.syncTimer) {
       clearTimeout(this.syncTimer);
       this.syncTimer = null;
     }
-    if (this.observer) {
-      this.observer.disconnect();
-      this.observer = null;
-      this.observedRoot = null;
+    this.detachObserver();
+    if (
+      this.visibilityListenerAttached &&
+      typeof document !== 'undefined' &&
+      typeof document.removeEventListener === 'function'
+    ) {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      this.visibilityListenerAttached = false;
     }
   }
 
@@ -245,7 +269,54 @@ export class DomInjector {
     }
   }
 
+  private detachObserver(): void {
+    if (this.observer) {
+      this.observer.disconnect();
+      this.observedRoot = null;
+    }
+  }
+
+  private attachVisibilityListener(): void {
+    if (
+      this.visibilityListenerAttached ||
+      typeof document === 'undefined' ||
+      typeof document.addEventListener !== 'function'
+    ) {
+      return;
+    }
+    this.visibilityListenerAttached = true;
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private isEffectivelyHidden(): boolean {
+    return this.externalHidden || (typeof document !== 'undefined' && Boolean(document.hidden));
+  }
+
+  private syncVisibilityState(): void {
+    if (!this.started || typeof document === 'undefined') return;
+    if (this.isEffectivelyHidden()) {
+      // 主窗口隐藏到后台时主动断开 MutationObserver，避免 SPA 高频 DOM 变更持续分配 MutationRecord 与触发回调
+      if (this.syncTimer) {
+        clearTimeout(this.syncTimer);
+        this.syncTimer = null;
+      }
+      this.pendingSyncOnVisible = true;
+      this.detachObserver();
+      return;
+    }
+    this.attachObserver();
+    if (this.pendingSyncOnVisible) {
+      this.pendingSyncOnVisible = false;
+      this.scheduleSync();
+    }
+  }
+
   private scheduleSync(): void {
+    // 主窗口隐藏到后台时跳过 DOM 重同步与布局查询，恢复可见后再补一次同步
+    if (this.isEffectivelyHidden()) {
+      this.pendingSyncOnVisible = true;
+      return;
+    }
     if (this.debounceMs <= 0) {
       this.sync();
       return;
@@ -253,7 +324,12 @@ export class DomInjector {
     if (this.syncTimer) clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
       this.syncTimer = null;
-      if (this.started) this.sync();
+      if (!this.started) return;
+      if (this.isEffectivelyHidden()) {
+        this.pendingSyncOnVisible = true;
+        return;
+      }
+      this.sync();
     }, this.debounceMs);
   }
 

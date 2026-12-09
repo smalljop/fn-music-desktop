@@ -110,13 +110,13 @@ export function SettingsApp() {
                 <AudioEqTab config={config} patchConfig={patchConfig} showToast={showToast} />
               </TabsContent>
               <TabsContent value="appearance">
-                <AppearanceTab config={config} patchConfig={patchConfig} />
+                <AppearanceTab config={config} patchConfig={patchConfig} showToast={showToast} />
               </TabsContent>
               <TabsContent value="shortcuts">
                 <ShortcutsTab config={config} patchConfig={patchConfig} />
               </TabsContent>
               <TabsContent value="about">
-                <AboutTab showToast={showToast} />
+                <AboutTab config={config} showToast={showToast} />
               </TabsContent>
             </>
           )}

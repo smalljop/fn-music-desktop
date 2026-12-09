@@ -15,6 +15,7 @@
     "start": "pnpm run build && electron .",
     "test": "vitest run",
     "pack:mac": "pnpm run build && electron-builder --mac dir --arm64",
+    "pack:mac:dev": "pnpm run build && electron-builder --config electron-builder.dev.yml --mac dir --arm64",
     "dist:mac": "pnpm run build && electron-builder --mac dmg --universal",
     "release": "bash scripts/release.sh"
   },

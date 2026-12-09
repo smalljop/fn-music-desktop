@@ -21,6 +21,15 @@ export interface WindowBounds {
 
 export type VibrancyMode = 'none' | 'under-window' | 'sidebar';
 
+export type CustomIconTarget = 'dock' | 'tray';
+
+export interface PickCustomIconResult {
+  cancelled: boolean;
+  path?: string;
+  previewDataUrl?: string;
+  error?: string;
+}
+
 export type LyricThemeId =
   | 'theme-white'
   | 'theme-gold'
@@ -73,6 +82,10 @@ export interface AppConfig {
   themeAccent: ThemeAccentId;
   themeColor: string;
   visualizerStyle: VisualizerStyleId;
+  customAppName: string;
+  customDockIconPath: string;
+  customTrayIconPath: string;
+  customTrayIconTemplate: boolean;
   mainWindowBounds?: WindowBounds | null;
   lyricsWindowBounds?: WindowBounds | null;
   miniPlayerBounds?: WindowBounds | null;
@@ -145,7 +158,8 @@ export type PlayerCommand =
   | 'setLyricOffset'
   | 'setOnlineLyricFallback'
   | 'setPauseOnDisconnect'
-  | 'syncOverlayState';
+  | 'syncOverlayState'
+  | 'setWindowVisibility';
 
 export interface PlayerCommandPayload {
   command: PlayerCommand;
@@ -163,6 +177,7 @@ export interface BridgeRuntimeOptions {
   miniPlayerVisible: boolean;
   sleepTimer: SleepTimerState;
   spectrumActive?: boolean;
+  windowVisible?: boolean;
 }
 
 /**
@@ -178,6 +193,8 @@ export interface FnMusicAppApi {
   showMainWindow(): Promise<void>;
   openSettings(): Promise<void>;
   openExternalUrl(url: string): Promise<void>;
+  pickCustomIcon(target: CustomIconTarget): Promise<PickCustomIconResult>;
+  getCustomIconPreview(target: CustomIconTarget): Promise<string>;
   checkForUpdates(): Promise<UpdateCheckResult>;
   quitApp(): Promise<void>;
   getPlaybackState(): Promise<PlaybackState>;
@@ -207,7 +224,7 @@ export interface FnMusicRemoteBridgeApi {
   reportTheme(accent: string, color: string): void;
   toggleMaximize(): void;
   getInitialOptions(): BridgeRuntimeOptions;
-  signAuthx(pathname: string, query: string): string;
+  signAuthx(pathname: string, query: string): Promise<string> | string;
   saveAudioEffects(effects: AudioEffectsConfig): Promise<AudioEffectsConfig>;
   toggleDesktopLyrics(): Promise<void>;
   setSleepTimer(cmd: SleepTimerCommand): Promise<SleepTimerState>;

@@ -41,9 +41,28 @@ const BASE_CHROME_CSS = `
  */
 export class MacosAppearanceController {
   private enabled: boolean;
+  private installed = false;
+  private externalHidden = false;
   private observer: MutationObserver | null = null;
   private observedHead: HTMLHeadElement | null = null;
   private observedBody: HTMLElement | null = null;
+  private dblClickListenerAttached = false;
+  private readonly handleDomContentLoaded = () => {
+    if (!this.installed) return;
+    this.ensureBaseChrome();
+    this.apply(this.enabled);
+    if (!this.externalHidden) {
+      this.attachObserver();
+    }
+  };
+  private readonly handleDocumentDblClick = (event: MouseEvent) => {
+    if (event.clientY > 38) return;
+    const target = event.target as HTMLElement | null;
+    if (target && typeof target.closest === 'function' && target.closest(INTERACTIVE_SELECTOR)) {
+      return;
+    }
+    this.onToggleMaximize?.();
+  };
 
   constructor(
     initialEnabled: boolean,
@@ -53,44 +72,37 @@ export class MacosAppearanceController {
   }
 
   install(): void {
-    if (typeof document === 'undefined') return;
-    const mount = () => {
+    if (this.installed || typeof document === 'undefined') return;
+    this.installed = true;
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', this.handleDomContentLoaded, { once: true });
+    } else {
+      this.handleDomContentLoaded();
+    }
+
+    if (!this.externalHidden) {
+      this.attachObserver();
+    }
+
+    if (!this.dblClickListenerAttached && typeof document.addEventListener === 'function') {
+      this.dblClickListenerAttached = true;
+      document.addEventListener('dblclick', this.handleDocumentDblClick);
+    }
+  }
+
+  /** 主窗口隐藏时断开直接容器观察者，恢复可见后重新挂载并补齐基础样式/拖拽条 */
+  setExternalHidden(hidden: boolean): void {
+    const next = Boolean(hidden);
+    if (this.externalHidden === next) return;
+    this.externalHidden = next;
+    if (!this.installed || typeof document === 'undefined') return;
+    if (next) {
+      this.detachObserver();
+    } else {
       this.ensureBaseChrome();
       this.apply(this.enabled);
-      this.observeDirectContainers();
-    };
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', mount, { once: true });
-    } else {
-      mount();
+      this.attachObserver();
     }
-
-    if (typeof MutationObserver === 'function' && document.documentElement) {
-      // 仅监听 html / head / body 直接子节点变动（禁止 subtree: true，避免 React SPA 高频渲染触发回调风暴）
-      this.observer = new MutationObserver(() => {
-        this.observeDirectContainers();
-        if (
-          (document.body && !document.getElementById(DRAG_STRIP_ID)) ||
-          (document.head && !document.getElementById(CHROME_STYLE_ID))
-        ) {
-          this.ensureBaseChrome();
-        }
-        if (this.enabled && document.head && !document.getElementById(STYLE_ELEMENT_ID)) {
-          this.apply(true);
-        }
-      });
-      this.observer.observe(document.documentElement, { childList: true });
-      this.observeDirectContainers();
-    }
-
-    document.addEventListener('dblclick', (event) => {
-      if (event.clientY > 38) return;
-      const target = event.target as HTMLElement | null;
-      if (target && typeof target.closest === 'function' && target.closest(INTERACTIVE_SELECTOR)) {
-        return;
-      }
-      this.onToggleMaximize?.();
-    });
   }
 
   apply(enabled: boolean): void {
@@ -109,6 +121,48 @@ export class MacosAppearanceController {
       }
     } else if (existingStyle) {
       existingStyle.remove();
+    }
+  }
+
+  dispose(): void {
+    this.installed = false;
+    this.detachObserver();
+    this.observer = null;
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('DOMContentLoaded', this.handleDomContentLoaded);
+      if (this.dblClickListenerAttached) {
+        document.removeEventListener('dblclick', this.handleDocumentDblClick);
+        this.dblClickListenerAttached = false;
+      }
+    }
+  }
+
+  private attachObserver(): void {
+    if (typeof MutationObserver !== 'function' || !document.documentElement) return;
+    if (!this.observer) {
+      // 仅监听 html / head / body 直接子节点变动（禁止 subtree: true，避免 React SPA 高频渲染触发回调风暴）
+      this.observer = new MutationObserver(() => {
+        this.observeDirectContainers();
+        if (
+          (document.body && !document.getElementById(DRAG_STRIP_ID)) ||
+          (document.head && !document.getElementById(CHROME_STYLE_ID))
+        ) {
+          this.ensureBaseChrome();
+        }
+        if (this.enabled && document.head && !document.getElementById(STYLE_ELEMENT_ID)) {
+          this.apply(true);
+        }
+      });
+    }
+    this.observer.observe(document.documentElement, { childList: true });
+    this.observeDirectContainers();
+  }
+
+  private detachObserver(): void {
+    if (this.observer) {
+      this.observer.disconnect();
+      this.observedHead = null;
+      this.observedBody = null;
     }
   }
 

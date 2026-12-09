@@ -57,9 +57,9 @@ function exposeRemoteMusicBridge(): void {
       ipcRenderer.send(IPC_CHANNELS.WINDOW_TOGGLE_MAXIMIZE);
     },
     getInitialOptions: loadInitialOptions,
-    signAuthx(pathname: string, query: string): string {
+    async signAuthx(pathname: string, query: string): Promise<string> {
       try {
-        const res = ipcRenderer.sendSync(IPC_CHANNELS.BRIDGE_SIGN_AUTHX, pathname, query);
+        const res = await ipcRenderer.invoke(IPC_CHANNELS.BRIDGE_SIGN_AUTHX, pathname, query);
         return typeof res === 'string' ? res : '';
       } catch {
         return '';

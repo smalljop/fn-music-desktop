@@ -214,13 +214,14 @@ export function PopoverApp() {
         <Button
           variant={config?.desktopLyricsLocked ? 'active' : 'glass'}
           size="xs"
+          title="锁定后歌词不可拖拽，也不会挡住下方的鼠标点击"
           disabled={!config?.desktopLyricsEnabled}
           onClick={() =>
             config && void window.fnMusic.saveConfig({ desktopLyricsLocked: !config.desktopLyricsLocked })
           }
         >
           <Lock className="h-3 w-3" strokeWidth={1.9} />
-          穿透锁定
+          锁定歌词
         </Button>
         <Button
           variant={config?.showTrayLyric ? 'active' : 'glass'}

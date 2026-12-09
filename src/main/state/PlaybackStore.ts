@@ -46,6 +46,22 @@ export function sanitizePlaybackState(raw: Partial<PlaybackState> | null | undef
 
 type PlaybackListener = (state: PlaybackState) => void;
 
+function arePlaybackStatesEqual(a: PlaybackState, b: PlaybackState): boolean {
+  return (
+    a.title === b.title &&
+    a.artist === b.artist &&
+    a.album === b.album &&
+    a.artworkUrl === b.artworkUrl &&
+    a.isPlaying === b.isPlaying &&
+    a.position === b.position &&
+    a.duration === b.duration &&
+    a.isFavorite === b.isFavorite &&
+    a.currentLyric === b.currentLyric &&
+    a.nextLyric === b.nextLyric &&
+    a.translatedLyric === b.translatedLyric
+  );
+}
+
 /**
  * 播放状态单一数据源（供托盘、桌面歌词、Dock 菜单共享）
  */
@@ -58,7 +74,11 @@ export class PlaybackStore {
   }
 
   update(next: Partial<PlaybackState>): PlaybackState {
-    this.state = sanitizePlaybackState(next);
+    const sanitized = sanitizePlaybackState(next);
+    if (arePlaybackStatesEqual(this.state, sanitized)) {
+      return this.get();
+    }
+    this.state = sanitized;
     const snapshot = this.get();
     for (const listener of this.listeners) {
       listener(snapshot);

@@ -60,10 +60,14 @@ export function applyBridgeThemeCssVars(
  * - 通过微任务/动画帧合并同一帧内的多次属性变动，避免频繁触发 getComputedStyle 强制样式重算
  * - 仅在色板签名实际变化时才写入 CSS 变量，杜绝因写入 html.style 引发的 MutationObserver 自触发循环
  */
+const THEME_SYNC_THROTTLE_MS = 120;
+
 export class ThemeSyncController {
   private observer: MutationObserver | null = null;
   private bodyObserved = false;
-  private syncScheduled = false;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private externalHidden = false;
+  private pendingSyncOnVisible = false;
   private lastSignature = '';
   private currentPalette: ThemeColorPalette = resolveThemePalette();
 
@@ -72,31 +76,60 @@ export class ThemeSyncController {
   install(): void {
     this.sync();
 
-    if (typeof MutationObserver === 'undefined') return;
-    this.observer = new MutationObserver(() => {
-      this.ensureBodyObserved();
-      this.scheduleSync();
-    });
-
-    if (document.documentElement) {
-      this.observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: OBSERVED_ATTRS,
-        childList: true,
-      });
+    if (typeof MutationObserver !== 'undefined') {
+      if (this.isEffectivelyHidden()) {
+        this.pendingSyncOnVisible = true;
+      } else {
+        this.attachObserver();
+      }
     }
-    this.ensureBodyObserved();
 
     if (document.readyState === 'loading') {
       document.addEventListener(
         'DOMContentLoaded',
         () => {
-          this.ensureBodyObserved();
-          this.sync();
+          if (!this.isEffectivelyHidden()) {
+            this.attachObserver();
+            this.sync();
+          } else {
+            this.pendingSyncOnVisible = true;
+          }
         },
         { once: true },
       );
     }
+  }
+
+  /** 由外部窗口可见性控制器统一同步隐藏态，避免重复注册全局 visibilitychange 监听 */
+  setExternalHidden(hidden: boolean): void {
+    const next = Boolean(hidden);
+    if (this.externalHidden === next) return;
+    this.externalHidden = next;
+    if (typeof document === 'undefined') return;
+    if (this.isEffectivelyHidden()) {
+      if (this.syncTimer) {
+        clearTimeout(this.syncTimer);
+        this.syncTimer = null;
+      }
+      this.pendingSyncOnVisible = true;
+      this.detachObserver();
+      return;
+    }
+    this.attachObserver();
+    if (this.pendingSyncOnVisible) {
+      this.pendingSyncOnVisible = false;
+      this.scheduleSync();
+    }
+  }
+
+  dispose(): void {
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+    this.pendingSyncOnVisible = false;
+    this.detachObserver();
+    this.observer = null;
   }
 
   getCurrentPalette(): ThemeColorPalette {
@@ -116,17 +149,48 @@ export class ThemeSyncController {
     this.onReportTheme?.(detected);
   }
 
+  private isEffectivelyHidden(): boolean {
+    return this.externalHidden || (typeof document !== 'undefined' && Boolean(document.hidden));
+  }
+
   private scheduleSync(): void {
-    if (this.syncScheduled) return;
-    this.syncScheduled = true;
-    const flush = () => {
-      this.syncScheduled = false;
+    if (this.isEffectivelyHidden()) {
+      this.pendingSyncOnVisible = true;
+      return;
+    }
+    if (this.syncTimer) return;
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      if (this.isEffectivelyHidden()) {
+        this.pendingSyncOnVisible = true;
+        return;
+      }
       this.sync();
-    };
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(flush);
-    } else {
-      queueMicrotask(flush);
+    }, THEME_SYNC_THROTTLE_MS);
+  }
+
+  private attachObserver(): void {
+    if (typeof MutationObserver === 'undefined') return;
+    if (!this.observer) {
+      this.observer = new MutationObserver(() => {
+        this.ensureBodyObserved();
+        this.scheduleSync();
+      });
+    }
+    if (document.documentElement) {
+      this.observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: OBSERVED_ATTRS,
+        childList: true,
+      });
+    }
+    this.ensureBodyObserved();
+  }
+
+  private detachObserver(): void {
+    if (this.observer) {
+      this.observer.disconnect();
+      this.bodyObserved = false;
     }
   }
 

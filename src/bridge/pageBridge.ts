@@ -6,6 +6,7 @@ import { AudioDeviceMonitor } from './deviceMonitor';
 import { createCommandRouter } from './features/commandRouter';
 import { LyricCoordinator } from './features/lyricCoordinator';
 import { MacosAppearanceController } from './features/macosAppearance';
+import { PageVisibilityController } from './features/pageVisibility';
 import { ThemeSyncController } from './features/themeSync';
 import { installMediaElementHook } from './hooks/mediaElementHook';
 import { installMediaSessionHook } from './hooks/mediaSessionHook';
@@ -89,8 +90,18 @@ function installFnMusicBridge(): void {
       }
     }
   };
-  window.addEventListener('pagehide', flushPendingEffectsSave);
-  window.addEventListener('beforeunload', flushPendingEffectsSave);
+  window.addEventListener('pagehide', (event) => {
+    flushPendingEffectsSave();
+    if (!(event as PageTransitionEvent).persisted) {
+      pageVisibility.dispose();
+      controlsOverlay.dispose();
+      themeSync.dispose();
+      macosAppearance.dispose();
+      lyricCoordinator.dispose();
+      spectrumReporter?.dispose();
+      deviceMonitor?.stop();
+    }
+  });
 
   const controlsOverlay = new InPageControlsOverlay(
     {
@@ -114,10 +125,25 @@ function installFnMusicBridge(): void {
   );
   controlsOverlay.install();
 
+  const syncHiddenToModules = (hidden: boolean) => {
+    macosAppearance.setExternalHidden(hidden);
+    controlsOverlay.setPageHidden(hidden);
+    themeSync.setExternalHidden(hidden);
+    lyricCoordinator.setExternalHidden(hidden);
+  };
+  const pageVisibility = new PageVisibilityController({
+    initialWindowVisible: options.windowVisible,
+    onHiddenChange: syncHiddenToModules,
+  });
+  pageVisibility.install();
+  if (pageVisibility.isHidden()) {
+    syncHiddenToModules(true);
+  }
+
   let deviceMonitor: AudioDeviceMonitor | null = null;
   const executeCommand = createCommandRouter({
     state, actionHandlers, audioEngine, mediaController, networkController, lyricCoordinator,
-    macosAppearance, controlsOverlay, spectrumReporter,
+    macosAppearance, controlsOverlay, spectrumReporter, pageVisibility,
     getDeviceMonitor: () => deviceMonitor,
     isLocalAudioEffectsDirty: () => Boolean(effectsSaveTimer || pendingEffectsSave || inFlightEffectsSaves > 0),
   });

@@ -14,12 +14,16 @@ export interface AppMenuCallbacks {
 /**
  * 配置 macOS 原生应用菜单栏（确保 Cmd+Q / Cmd+W / Cmd+, / 复制粘贴 / 刷新 等系统快捷键原生可用）
  */
-export function setupApplicationMenu(callbacks: AppMenuCallbacks): void {
+export function setupApplicationMenu(
+  callbacks: AppMenuCallbacks,
+  appDisplayName: string = APP_DISPLAY_NAME,
+): void {
+  const displayName = appDisplayName.trim() || APP_DISPLAY_NAME;
   const template: MenuItemConstructorOptions[] = [
     {
-      label: APP_DISPLAY_NAME,
+      label: displayName,
       submenu: [
-        { role: 'about', label: `关于${APP_DISPLAY_NAME}` },
+        { role: 'about', label: `关于${displayName}` },
         { type: 'separator' },
         {
           label: '偏好设置...',
@@ -34,12 +38,12 @@ export function setupApplicationMenu(callbacks: AppMenuCallbacks): void {
         { type: 'separator' },
         { role: 'services', label: '服务' },
         { type: 'separator' },
-        { role: 'hide', label: `隐藏${APP_DISPLAY_NAME}` },
+        { role: 'hide', label: `隐藏${displayName}` },
         { role: 'hideOthers', label: '隐藏其他' },
         { role: 'unhide', label: '全部显示' },
         { type: 'separator' },
         {
-          label: `退出${APP_DISPLAY_NAME}`,
+          label: `退出${displayName}`,
           accelerator: 'CommandOrControl+Q',
           click: () => callbacks.onQuit(),
         },

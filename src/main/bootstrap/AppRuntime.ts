@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { resolveAppDisplayName } from '../../shared/branding';
 import type { ShortcutMap } from '../../shared/shortcuts';
 import type { ConfigStore } from '../config/ConfigStore';
 import { registerIpcHandlers } from '../ipc/registerIpc';
@@ -7,12 +8,13 @@ import { probeNasEndpoints } from '../network/NetworkService';
 import { UpdateService } from '../network/UpdateService';
 import { PlaybackStore } from '../state/PlaybackStore';
 import { SleepTimerService } from '../state/SleepTimerService';
+import { CustomIconService } from '../system/CustomIconService';
 import { DockController } from '../system/DockController';
-import { setupApplicationMenu } from '../system/MenuController';
+import { type AppMenuCallbacks, setupApplicationMenu } from '../system/MenuController';
 import { ShortcutManager } from '../system/ShortcutManager';
 import { TrayController } from '../system/TrayController';
 import { LyricsWindow } from '../windows/LyricsWindow';
-import { MainWindow } from '../windows/MainWindow';
+import { MainWindow, shouldThrottleMainWindowBackground } from '../windows/MainWindow';
 import { MiniPlayerWindow } from '../windows/MiniPlayerWindow';
 import { SettingsWindow } from '../windows/SettingsWindow';
 import { TrayPopoverWindow } from '../windows/TrayPopoverWindow';
@@ -29,9 +31,11 @@ export class AppRuntime {
   private readonly playbackStore = new PlaybackStore();
   private readonly onlineLyricService = new OnlineLyricService();
   private readonly updateService = new UpdateService();
+  private readonly customIconService: CustomIconService;
   private readonly mainWindow: MainWindow;
   private readonly lyricsWindow: LyricsWindow;
-  private readonly settingsWindow = new SettingsWindow();
+  private readonly settingsWindow: SettingsWindow;
+  private readonly menuCallbacks: AppMenuCallbacks;
   private readonly sleepTimerService: SleepTimerService;
   private readonly popoverWindow: TrayPopoverWindow;
   private readonly miniPlayerWindow: MiniPlayerWindow;
@@ -43,9 +47,14 @@ export class AppRuntime {
 
   constructor(private readonly configStore: ConfigStore) {
     const initialConfig = configStore.get();
-    this.mainWindow = new MainWindow(configStore, () => {
-      // 主窗口从隐藏恢复显示时补发一次 overlay 快照，弥补隐藏态跳过的睡眠倒计时广播
-      this.syncBridgeOverlayState(true);
+    this.customIconService = new CustomIconService(configStore);
+    this.settingsWindow = new SettingsWindow(configStore);
+    this.mainWindow = new MainWindow(configStore, (visible) => {
+      this.syncMainWindowThrottling();
+      if (visible) {
+        // 主窗口从隐藏恢复显示时补发一次 overlay 快照，弥补隐藏态跳过的睡眠倒计时广播
+        this.syncBridgeOverlayState(true);
+      }
     });
     this.lyricsWindow = new LyricsWindow(configStore, () => {
       this.lyricsWindow.broadcastPlaybackState(this.playbackStore.get(), true);
@@ -56,14 +65,17 @@ export class AppRuntime {
 
     this.popoverWindow = new TrayPopoverWindow((visible) => {
       if (visible) {
-        // 弹窗由隐藏变为可见时立即同步最新播放状态与睡眠定时，弥补隐藏态跳过的广播
+        // 弹窗由隐藏变为可见时立即同步最新配置、播放状态、睡眠定时与迷你窗状态，弥补隐藏态跳过的广播
+        this.popoverWindow.broadcastConfig(this.configStore.get(), true);
         this.popoverWindow.broadcastPlaybackState(this.playbackStore.get(), true);
         this.popoverWindow.broadcastSleepTimer(this.sleepTimerService.getState(), true);
+        this.popoverWindow.broadcastMiniPlayerVisibility(this.miniPlayerWindow.isVisible(), true);
       }
       this.syncBridgeOverlayState();
     });
     this.miniPlayerWindow = new MiniPlayerWindow(configStore, (visible) => {
       if (visible) {
+        this.miniPlayerWindow.broadcastConfig(this.configStore.get(), true);
         this.miniPlayerWindow.broadcastPlaybackState(this.playbackStore.get(), true);
         this.miniPlayerWindow.broadcastSleepTimer(this.sleepTimerService.getState(), true);
       }
@@ -117,6 +129,17 @@ export class AppRuntime {
         this.miniPlayerWindow.toggle();
       },
     });
+
+    this.menuCallbacks = {
+      onOpenSettings: () => this.settingsWindow.open(),
+      onProbeAndConnect: () => void this.probeAndSwitch(),
+      onPlayerCommand: (cmd) => this.mainWindow.sendPlayerCommand(cmd),
+      onToggleDesktopLyrics: toggleDesktopLyrics,
+      onToggleMiniPlayer: () => {
+        this.miniPlayerWindow.toggle();
+      },
+      onQuit: () => this.quitApp(),
+    };
   }
 
   start(): void {
@@ -134,6 +157,7 @@ export class AppRuntime {
       sleepTimerService: this.sleepTimerService,
       onlineLyricService: this.onlineLyricService,
       updateService: this.updateService,
+      customIconService: this.customIconService,
       shortcutManager: this.shortcutManager,
       mainWindow: this.mainWindow,
       miniPlayerWindow: this.miniPlayerWindow,
@@ -143,26 +167,15 @@ export class AppRuntime {
       onQuitApp: () => this.quitApp(),
     });
 
-    setupApplicationMenu({
-      onOpenSettings: () => this.settingsWindow.open(),
-      onProbeAndConnect: () => void this.probeAndSwitch(),
-      onPlayerCommand: (cmd) => this.mainWindow.sendPlayerCommand(cmd),
-      onToggleDesktopLyrics: () => {
-        this.configStore.update((prev) => ({
-          ...prev,
-          desktopLyricsEnabled: !prev.desktopLyricsEnabled,
-        }));
-      },
-      onToggleMiniPlayer: () => {
-        this.miniPlayerWindow.toggle();
-      },
-      onQuit: () => this.quitApp(),
-    });
+    setupApplicationMenu(
+      this.menuCallbacks,
+      resolveAppDisplayName(this.configStore.get().customAppName),
+    );
 
     this.bindStoreSubscriptions();
 
     this.mainWindow.create();
-    this.popoverWindow.ensureCreated();
+    // 托盘弹窗改为首次点击时懒创建，减少应用启动后的常驻 Renderer 进程与内存占用
     this.trayController.init();
     this.dockController.init();
 
@@ -182,17 +195,42 @@ export class AppRuntime {
 
       this.mainWindow.applyConfig(nextConfig, prevConfig);
       this.lyricsWindow.applyConfig(nextConfig, prevConfig);
+      this.settingsWindow.applyConfig(nextConfig, prevConfig);
       this.settingsWindow.broadcastConfig(nextConfig);
       this.popoverWindow.broadcastConfig(nextConfig);
       this.miniPlayerWindow.broadcastConfig(nextConfig);
 
-      if (
+      const overlayChanged =
         nextConfig.showTrayLyric !== prevConfig.showTrayLyric ||
         nextConfig.desktopLyricsEnabled !== prevConfig.desktopLyricsEnabled ||
-        nextConfig.desktopLyricsLocked !== prevConfig.desktopLyricsLocked
-      ) {
+        nextConfig.desktopLyricsLocked !== prevConfig.desktopLyricsLocked;
+      const appNameChanged = nextConfig.customAppName !== prevConfig.customAppName;
+      const dockIconChanged = nextConfig.customDockIconPath !== prevConfig.customDockIconPath;
+      const trayIconChanged =
+        nextConfig.customTrayIconPath !== prevConfig.customTrayIconPath ||
+        nextConfig.customTrayIconTemplate !== prevConfig.customTrayIconTemplate;
+
+      if (appNameChanged) {
+        setupApplicationMenu(this.menuCallbacks, resolveAppDisplayName(nextConfig.customAppName));
+      }
+
+      if (overlayChanged || appNameChanged || trayIconChanged) {
         this.trayController.updateConfig(nextConfig);
+      }
+
+      if (overlayChanged || dockIconChanged) {
         this.dockController.updateConfig(nextConfig);
+      }
+
+      if (dockIconChanged && !nextConfig.customDockIconPath) {
+        this.customIconService.cleanupUnusedIcons('dock', '');
+      }
+
+      if (trayIconChanged && !nextConfig.customTrayIconPath) {
+        this.customIconService.cleanupUnusedIcons('tray', '');
+      }
+
+      if (overlayChanged) {
         this.syncBridgeOverlayState();
       }
 
@@ -206,6 +244,7 @@ export class AppRuntime {
     });
 
     this.playbackStore.subscribe((nextState) => {
+      this.syncMainWindowThrottling(nextState.isPlaying);
       this.sleepTimerService.onPlaybackState(nextState);
       this.lyricsWindow.broadcastPlaybackState(nextState);
       this.popoverWindow.broadcastPlaybackState(nextState);
@@ -247,6 +286,12 @@ export class AppRuntime {
         app.quit();
       }
     });
+  }
+
+  private syncMainWindowThrottling(isPlaying = this.playbackStore.get().isPlaying): void {
+    this.mainWindow.setBackgroundThrottling(
+      shouldThrottleMainWindowBackground(this.mainWindow.isVisible(), isPlaying),
+    );
   }
 
   private syncBridgeOverlayState(force = false): void {

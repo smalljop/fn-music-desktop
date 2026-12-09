@@ -5,7 +5,9 @@ import type {
   AppConfig,
   AudioEffectsConfig,
   AudioOutputDevice,
+  CustomIconTarget,
   FnMusicAppApi,
+  PickCustomIconResult,
   PlaybackState,
   PlayerCommand,
   ProbeResult,
@@ -42,6 +44,12 @@ export function createAppApi(): FnMusicAppApi {
 
     openExternalUrl: (url: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url) as Promise<void>,
+
+    pickCustomIcon: (target: CustomIconTarget) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APP_PICK_CUSTOM_ICON, target) as Promise<PickCustomIconResult>,
+
+    getCustomIconPreview: (target: CustomIconTarget) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APP_GET_CUSTOM_ICON_PREVIEW, target) as Promise<string>,
 
     checkForUpdates: () =>
       ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK) as Promise<UpdateCheckResult>,

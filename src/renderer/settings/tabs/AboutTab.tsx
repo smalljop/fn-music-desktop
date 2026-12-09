@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
@@ -12,27 +12,44 @@ import {
   Tag,
   User,
 } from 'lucide-react';
+import { resolveAppDisplayName } from '../../../shared/branding';
 import {
   APP_DEVELOPER,
   APP_DEVELOPER_EMAIL,
-  APP_DISPLAY_NAME,
   APP_RELEASES_URL,
   APP_REPO_URL,
   APP_VERSION,
 } from '../../../shared/constants';
-import type { UpdateCheckResult } from '../../../shared/types';
+import type { AppConfig, UpdateCheckResult } from '../../../shared/types';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { SettingCard, SettingRow } from '../components/SettingRow';
 
 interface AboutTabProps {
+  config: AppConfig;
   showToast: (msg: string, isError?: boolean) => void;
 }
 
-export function AboutTab({ showToast }: AboutTabProps) {
+export function AboutTab({ config, showToast }: AboutTabProps) {
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [customIconUrl, setCustomIconUrl] = useState('');
+  const displayName = resolveAppDisplayName(config.customAppName);
+
+  useEffect(() => {
+    if (!config.customDockIconPath) {
+      setCustomIconUrl('');
+      return;
+    }
+    let active = true;
+    void window.fnMusic.getCustomIconPreview('dock').then((url) => {
+      if (active) setCustomIconUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [config.customDockIconPath]);
 
   const handleCopyEmail = () => {
     void navigator.clipboard?.writeText(APP_DEVELOPER_EMAIL).then(() => {
@@ -70,12 +87,16 @@ export function AboutTab({ showToast }: AboutTabProps) {
     <div className="space-y-4">
       {/* 顶部品牌名片 */}
       <section className="flex items-center gap-4 rounded-xl border border-white/[0.08] bg-gradient-to-br from-brand/15 via-white/[0.04] to-transparent p-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-brand/35 bg-brand/20 text-brand-soft shadow-[0_8px_24px_rgba(var(--color-brand-rgb,249,61,99),0.22)]">
-          <Music2 className="h-6 w-6" strokeWidth={1.9} />
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-brand/35 bg-brand/20 text-brand-soft shadow-[0_8px_24px_rgba(var(--color-brand-rgb,249,61,99),0.22)]">
+          {customIconUrl ? (
+            <img src={customIconUrl} alt={displayName} className="h-full w-full object-cover" />
+          ) : (
+            <Music2 className="h-6 w-6" strokeWidth={1.9} />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-white/95">{APP_DISPLAY_NAME} 桌面增强版</h2>
+            <h2 className="text-sm font-semibold text-white/95">{displayName} 桌面增强版</h2>
             <Badge variant="brand">{APP_VERSION}</Badge>
           </div>
           <p className="mt-1 text-xs text-white/55">

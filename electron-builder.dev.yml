@@ -1,0 +1,36 @@
+appId: com.fnmusic.desktop.dev
+productName: 飞牛音乐 Dev
+copyright: Copyright © 2026 FnOS Music Desktop
+directories:
+  output: release/dev
+  buildResources: resources
+files:
+  - dist/**/*
+  - resources/icon.png
+  - resources/icon-dev.png
+  - resources/tray-icon.png
+  - package.json
+asar: true
+afterPack: scripts/after-pack.mjs
+asarUnpack:
+  - resources/**/*
+mac:
+  category: public.app-category.music
+  icon: resources/icon-dev.icns
+  artifactName: fn-music-dev-${version}-mac-${arch}.${ext}
+  target:
+    - target: dir
+      arch:
+        - arm64
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    CFBundleDisplayName: 飞牛音乐 Dev
+    CFBundleName: 飞牛音乐 Dev
+    LSApplicationCategoryType: public.app-category.music
+    NSAppTransportSecurity:
+      NSAllowsArbitraryLoads: true
+      NSAllowsLocalNetworking: true
+    NSLocalNetworkUsageDescription: 飞牛音乐 Dev 需要访问本地网络以探测并连接你的局域网 NAS 服务。
+    NSMicrophoneUsageDescription: 飞牛音乐 Dev 需要枚举系统音频输出设备以支持音频输出切换。

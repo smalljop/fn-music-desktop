@@ -99,15 +99,18 @@ export function installNetworkHook(ctx: NetworkHookContext): NetworkHookControll
     lastAutoFetchedGuid = trackGuid;
     const pathname = `${MUSIC_API_PREFIX}/lyric/list`;
     const query = `trackGUID=${encodeURIComponent(trackGuid)}`;
-    const authx = electronBridge.signAuthx(pathname, query);
-    if (!authx) return;
+    const fetcher = rawOrigFetch;
 
-    void rawOrigFetch(`${window.location.origin}${pathname}?${query}`, {
-      method: 'GET',
-      credentials: 'include',
-      headers: { ...capturedAuthHeaders, authx },
-    })
-      .then((res) => (res.ok ? res.json() : null))
+    void Promise.resolve(electronBridge.signAuthx(pathname, query))
+      .then((authx) => {
+        if (!authx || trackGuid !== lastTrackGuid) return null;
+        return fetcher(`${window.location.origin}${pathname}?${query}`, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { ...capturedAuthHeaders, authx },
+        });
+      })
+      .then((res) => (res && res.ok ? res.json() : null))
       .then((json) => {
         if (!json || trackGuid !== lastTrackGuid) return;
         const raw = extractLyricContentFromPayload(json);
@@ -128,7 +131,7 @@ export function installNetworkHook(ctx: NetworkHookContext): NetworkHookControll
       'Content-Type': 'application/json',
     };
     if (typeof electronBridge?.signAuthx === 'function') {
-      const authx = electronBridge.signAuthx(pathname, body);
+      const authx = await Promise.resolve(electronBridge.signAuthx(pathname, body));
       if (authx) headers.authx = authx;
     }
 

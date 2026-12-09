@@ -7,7 +7,15 @@ export interface HostAnchorIds {
   sleepMenuId: string;
 }
 
-const FALLBACK_SCAN_COOLDOWN_MS = 1200;
+const FALLBACK_SCAN_COOLDOWN_MS = 5000;
+const MAX_TOP_BUTTON_FALLBACK_SCAN = 120;
+
+export interface FullscreenControlsAnchor {
+  rect: DockRect;
+  sampleElement: Element | null;
+  /** 是否命中高置信度播放操作按钮行（4~5 键且位于进度条下方），仅高置信度锚点允许 O(1) 跳过重扫 */
+  confident: boolean;
+}
 
 let lastFallbackScanAtMs = -Infinity;
 let lastFallbackScanPath = '';
@@ -34,19 +42,47 @@ const ROW_Y_TOLERANCE_PX = 22;
 const SAME_X_DEDUP_PX = 12;
 
 interface IconCandidate {
+  element: Element;
   rect: DockRect;
   centerX: number;
   centerY: number;
 }
 
+function findLeftProgressSlider(
+  injectedSelector: string,
+  vw: number,
+  vh: number,
+): { element: HTMLElement; rect: DOMRect } | null {
+  const sliders = document.querySelectorAll<HTMLElement>(
+    '.semi-slider, [role="slider"], input[type="range"]',
+  );
+  for (const slider of sliders) {
+    if (slider.closest(injectedSelector)) continue;
+    const rect = slider.getBoundingClientRect();
+    if (
+      rect.width >= 160 &&
+      rect.width <= 640 &&
+      rect.height > 0 &&
+      rect.height <= 36 &&
+      rect.top >= vh * 0.35 &&
+      rect.bottom <= vh - 60 &&
+      rect.left + rect.width / 2 <= vw * 0.56
+    ) {
+      return { element: slider, rect };
+    }
+  }
+  return null;
+}
+
 /**
  * 探测全屏播放页左侧的播放操作按钮行（循环 / 上一首 / 播放暂停 / 下一首 / 音量），
- * 返回该行图标按钮的联合包围盒，用于将无框功能按钮行水平居中对齐到操作区正下方
+ * 返回该行图标按钮的联合包围盒与代表锚点元素，供全屏态 O(1) 位置稳定性检测复用
  */
-export function resolveFullscreenControlsRect(ids: HostAnchorIds): DockRect | null {
+export function resolveFullscreenControlsAnchor(ids: HostAnchorIds): FullscreenControlsAnchor | null {
   const vw = window.innerWidth || 1280;
   const vh = window.innerHeight || 800;
   const injectedSelector = `#${ids.barId}, #${ids.eqPanelId}, #${ids.sleepMenuId}, #${ids.topSettingsId}`;
+  const leftSlider = findLeftProgressSlider(injectedSelector, vw, vh);
   const rawNodes = document.querySelectorAll<Element>('button, [role="button"], svg');
   const seenHosts = new Set<Element>();
   const candidates: IconCandidate[] = [];
@@ -66,11 +102,14 @@ export function resolveFullscreenControlsRect(ids: HostAnchorIds): DockRect | nu
     }
 
     const centerY = rect.top + rect.height / 2;
-    if (centerY < vh * 0.42 || rect.bottom > vh - 8) {
+    // 若检测到左侧播放进度条，严格排除进度条及其上方的歌名/收藏/更多按钮，避免误锚定压住时间与 FLAC 标签
+    const minY = leftSlider ? leftSlider.rect.bottom + 8 : vh * 0.42;
+    if (centerY < minY || rect.bottom > vh - 8) {
       continue;
     }
 
     candidates.push({
+      element: host,
       rect: {
         left: rect.left,
         right: rect.right,
@@ -100,7 +139,7 @@ export function resolveFullscreenControlsRect(ids: HostAnchorIds): DockRect | nu
       }
     }
 
-    let bestRect: DockRect | null = null;
+    let bestAnchor: FullscreenControlsAnchor | null = null;
     let bestScore = -1;
 
     for (const row of rows) {
@@ -138,56 +177,54 @@ export function resolveFullscreenControlsRect(ids: HostAnchorIds): DockRect | nu
 
       if (score > bestScore) {
         bestScore = score;
-        bestRect = {
-          left: minLeft,
-          right: maxRight,
-          top: minTop,
-          bottom: maxBottom,
-          width,
-          height,
+        bestAnchor = {
+          rect: {
+            left: minLeft,
+            right: maxRight,
+            top: minTop,
+            bottom: maxBottom,
+            width,
+            height,
+          },
+          sampleElement: deduped[Math.floor(deduped.length / 2)].element,
+          confident: deduped.length >= 4 && deduped.length <= 6 && rowCenterX <= vw * 0.56,
         };
       }
     }
 
-    if (bestRect) return bestRect;
+    if (bestAnchor) return bestAnchor;
   }
 
   // 二级兜底：通过左侧进度条滑块位置推算操作行区域
-  const sliders = document.querySelectorAll<HTMLElement>(
-    '.semi-slider, [role="slider"], input[type="range"]',
-  );
-  for (const slider of sliders) {
-    if (slider.closest(injectedSelector)) continue;
-    const rect = slider.getBoundingClientRect();
-    if (
-      rect.width >= 160 &&
-      rect.width <= 640 &&
-      rect.height > 0 &&
-      rect.height <= 36 &&
-      rect.top >= vh * 0.35 &&
-      rect.bottom <= vh - 96 &&
-      rect.left + rect.width / 2 <= vw * 0.56
-    ) {
-      const estBottom = Math.min(vh - 54, rect.bottom + 96);
-      return {
+  if (leftSlider) {
+    const { rect, element: slider } = leftSlider;
+    const estBottom = Math.min(vh - 54, rect.bottom + 96);
+    return {
+      rect: {
         left: rect.left,
         right: rect.right,
         top: rect.bottom + 44,
         bottom: estBottom,
         width: rect.width,
         height: Math.max(32, estBottom - (rect.bottom + 44)),
-      };
-    }
+      },
+      sampleElement: slider,
+      confident: false,
+    };
   }
 
   return null;
+}
+
+export function resolveFullscreenControlsRect(ids: HostAnchorIds): DockRect | null {
+  return resolveFullscreenControlsAnchor(ids)?.rect ?? null;
 }
 
 /**
  * 定位飞牛音乐右上角原生的「设置 + 用户头像」毛玻璃胶囊容器，将桌面端设置按钮融于其左侧
  */
 export function resolveTopSettingsCapsule(ids: HostAnchorIds): HTMLElement | null {
-  if (isLoginPage()) return null;
+  if (isLoginPage() || (typeof document !== 'undefined' && document.hidden)) return null;
 
   const vw = window.innerWidth || 1280;
 
@@ -216,7 +253,9 @@ export function resolveTopSettingsCapsule(ids: HostAnchorIds): HTMLElement | nul
   lastFallbackScanPath = pathname;
 
   const topButtons = document.querySelectorAll<HTMLElement>('button, [role="button"]');
-  for (const btn of topButtons) {
+  const scanLimit = Math.min(topButtons.length, MAX_TOP_BUTTON_FALLBACK_SCAN);
+  for (let i = 0; i < scanLimit; i++) {
+    const btn = topButtons[i];
     if (btn.id === ids.topSettingsId || btn.closest(`#${ids.barId}`)) continue;
     const rect = btn.getBoundingClientRect();
     if (rect.width === 0 || rect.top < 0 || rect.top > 110 || rect.right < vw - 160) continue;

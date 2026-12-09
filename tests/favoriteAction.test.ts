@@ -150,7 +150,7 @@ describe('收藏按钮识别与 API 兜底 (favoriteAction + networkHook)', () =
 
     const electronBridge = {
       reportPlaybackState: (s: { isFavorite: boolean }) => reported.push(s.isFavorite),
-      signAuthx: () => 'signed-authx',
+      signAuthx: async () => 'signed-authx',
     } as never;
 
     const lyricCoordinator = new LyricCoordinator({

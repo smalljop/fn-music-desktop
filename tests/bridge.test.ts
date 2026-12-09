@@ -376,6 +376,25 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
     expect(env.sinkCalls).toContain('audio:airpods-pro');
   });
 
+  it('仅播放标准 <audio> 元素时，内部 mediaAudioContext 也能同步应用 setSinkId 输出设备', () => {
+    const env = createBridgeSandbox();
+    env.fakeWindow.URL = URL;
+    (env.fakeWindow.location as { origin?: string }).origin = 'https://nas';
+    const bridge = env.fakeWindow.__FN_MUSIC_BRIDGE__ as {
+      command: (cmd: string, val?: unknown) => void;
+    };
+
+    const audioEl = new env.MockHTMLMediaElement();
+    audioEl.play();
+
+    expect(env.sinkCalls).toContain('audio:initial-sink');
+    expect(env.sinkCalls).toContain('ctx:initial-sink');
+
+    bridge.command('setAudioOutput', 'studio-display');
+    expect(env.sinkCalls).toContain('audio:studio-display');
+    expect(env.sinkCalls).toContain('ctx:studio-display');
+  });
+
   it('支持动态开关 macOS 视觉融合样式，同时始终保留 38px 顶栏拖拽条与安全区', () => {
     const env = createBridgeSandbox();
     const bridge = env.fakeWindow.__FN_MUSIC_BRIDGE__ as {
@@ -564,6 +583,15 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
 
       // 超过 600ms 后允许再次扫描
       now += 500;
+      coordinator.syncLyricForCurrentTime();
+      expect(querySelector).toHaveBeenCalledTimes(2);
+
+      // 页面隐藏态即使超过冷却也不执行 DOM 兜底扫描
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        value: { querySelector, hidden: true },
+      });
+      now += 1000;
       coordinator.syncLyricForCurrentTime();
       expect(querySelector).toHaveBeenCalledTimes(2);
     } finally {

@@ -9,7 +9,7 @@ import { computeFullscreenControlsDockPosition, positionPopoverElement } from '.
 import { DomInjector } from './domInjector';
 import {
   isLoginPage,
-  resolveFullscreenControlsRect,
+  resolveFullscreenControlsAnchor,
   resolveTopSettingsCapsule,
 } from './hostAnchors';
 import IN_PAGE_CONTROLS_CSS from './inPageControls.css';
@@ -63,12 +63,36 @@ export class InPageControlsOverlay {
   private eqOpen = false;
   private sleepMenuOpen = false;
   private installed = false;
+  private pageHidden = false;
   private resizeRafId = 0;
   private fallbackSyncTimers: ReturnType<typeof setTimeout>[] = [];
   private lastFallbackDockCheckAtMs = -Infinity;
   private fallbackAnchored = false;
+  private fallbackAnchorConfident = false;
+  private fallbackAnchorEl: Element | null = null;
+  private fallbackAnchorOrigin: { left: number; top: number } | null = null;
   private playerBarWrapperEl: HTMLElement | null = null;
   private topSettingsParentEl: HTMLElement | null = null;
+  private readonly handleDocumentClick = (event: MouseEvent) => {
+    if (!this.eqOpen && !this.sleepMenuOpen) return;
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest(`#${BAR_ID}, #${EQ_PANEL_ID}, #${SLEEP_MENU_ID}`)) return;
+    this.closePopovers();
+  };
+  private readonly handleWindowResize = () => {
+    if (this.resizeRafId) return;
+    const schedule = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame
+      : (cb: () => void) => setTimeout(cb, 16) as unknown as number;
+    this.resizeRafId = schedule(() => {
+      this.resizeRafId = 0;
+      this.syncFallbackDockPosition();
+      if (this.eqOpen || this.sleepMenuOpen) {
+        this.repositionOpenPopover();
+      }
+    });
+  };
 
   constructor(
     initialState: BridgeOverlayState,
@@ -121,9 +145,28 @@ export class InPageControlsOverlay {
         },
         onSync: (_el, mode) => {
           if (mode !== MOUNT_MODE_FALLBACK) return;
+          if (this.pageHidden || (typeof document !== 'undefined' && document.hidden)) return;
           const now = performance.now();
-          const cooldownMs = this.fallbackAnchored ? 600 : 180;
-          if (now - this.lastFallbackDockCheckAtMs < cooldownMs) return;
+          if (
+            this.fallbackAnchored &&
+            this.fallbackAnchorConfident &&
+            this.fallbackAnchorEl?.isConnected &&
+            this.fallbackAnchorOrigin
+          ) {
+            // 仅在命中高置信度播放操作行且锚点连通时走 O(1) 位移检测；低置信度/兜底锚点继续定期重探测
+            if (now - this.lastFallbackDockCheckAtMs < 2000) return;
+            this.lastFallbackDockCheckAtMs = now;
+            const rect = this.fallbackAnchorEl.getBoundingClientRect();
+            if (
+              Math.abs(rect.left - this.fallbackAnchorOrigin.left) <= 2 &&
+              Math.abs(rect.top - this.fallbackAnchorOrigin.top) <= 2
+            ) {
+              return;
+            }
+          } else {
+            const cooldownMs = this.fallbackAnchored ? 1000 : 400;
+            if (now - this.lastFallbackDockCheckAtMs < cooldownMs) return;
+          }
           this.syncFallbackDockPosition();
         },
         onUnmount: (_el, prevAnchor) => {
@@ -179,27 +222,8 @@ export class InPageControlsOverlay {
 
     this.injector.start();
 
-    document.addEventListener('click', (event) => {
-      if (!this.eqOpen && !this.sleepMenuOpen) return;
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      if (target.closest(`#${BAR_ID}, #${EQ_PANEL_ID}, #${SLEEP_MENU_ID}`)) return;
-      this.closePopovers();
-    });
-
-    window.addEventListener('resize', () => {
-      if (this.resizeRafId) return;
-      const schedule = typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame
-        : (cb: () => void) => setTimeout(cb, 16) as unknown as number;
-      this.resizeRafId = schedule(() => {
-        this.resizeRafId = 0;
-        this.syncFallbackDockPosition();
-        if (this.eqOpen || this.sleepMenuOpen) {
-          this.repositionOpenPopover();
-        }
-      });
-    });
+    document.addEventListener('click', this.handleDocumentClick);
+    window.addEventListener('resize', this.handleWindowResize);
   }
 
   updateOverlayState(next: BridgeOverlayState): void {
@@ -208,8 +232,36 @@ export class InPageControlsOverlay {
     this.syncOverlayChrome();
   }
 
+  setPageHidden(hidden: boolean): void {
+    this.pageHidden = Boolean(hidden);
+    this.injector.setExternalHidden(this.pageHidden);
+  }
+
   syncAudioEffects(): void {
     this.syncVisualState();
+  }
+
+  dispose(): void {
+    this.installed = false;
+    this.fallbackAnchored = false;
+    this.fallbackAnchorEl = null;
+    this.fallbackAnchorOrigin = null;
+    this.clearFallbackDockRecheck();
+    if (this.resizeRafId) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this.resizeRafId);
+      } else {
+        clearTimeout(this.resizeRafId);
+      }
+      this.resizeRafId = 0;
+    }
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('click', this.handleDocumentClick);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('resize', this.handleWindowResize);
+    }
+    this.injector.stop();
   }
 
   private clearFallbackDockRecheck(): void {
@@ -224,7 +276,7 @@ export class InPageControlsOverlay {
    */
   private scheduleFallbackDockRecheck(): void {
     this.clearFallbackDockRecheck();
-    for (const delayMs of [150, 450]) {
+    for (const delayMs of [150, 450, 900]) {
       const timer = setTimeout(() => {
         if (this.injector.getMode(BAR_ID) !== MOUNT_MODE_FALLBACK) return;
         this.syncFallbackDockPosition();
@@ -245,6 +297,9 @@ export class InPageControlsOverlay {
 
     if (this.injector.getMode(BAR_ID) !== MOUNT_MODE_FALLBACK) {
       this.fallbackAnchored = false;
+      this.fallbackAnchorConfident = false;
+      this.fallbackAnchorEl = null;
+      this.fallbackAnchorOrigin = null;
       bar.removeAttribute('data-fn-dock-anchored');
       bar.style.left = '';
       bar.style.right = '';
@@ -257,14 +312,27 @@ export class InPageControlsOverlay {
 
     this.lastFallbackDockCheckAtMs = performance.now();
     const barWidth = bar.getBoundingClientRect().width || bar.offsetWidth || undefined;
+    const anchor = resolveFullscreenControlsAnchor(HOST_ANCHOR_IDS);
     const dock = computeFullscreenControlsDockPosition({
-      anchorRect: resolveFullscreenControlsRect(HOST_ANCHOR_IDS),
+      anchorRect: anchor?.rect ?? null,
       viewportWidth: window.innerWidth || 1280,
       viewportHeight: window.innerHeight || 800,
       barWidth,
     });
     this.fallbackAnchored = dock.anchored;
-    bar.setAttribute('data-fn-dock-anchored', dock.anchored ? 'true' : 'false');
+    this.fallbackAnchorConfident = Boolean(dock.anchored && anchor?.confident);
+    if (dock.anchored && anchor?.sampleElement) {
+      const sampleRect = anchor.sampleElement.getBoundingClientRect();
+      this.fallbackAnchorEl = anchor.sampleElement;
+      this.fallbackAnchorOrigin = { left: sampleRect.left, top: sampleRect.top };
+    } else {
+      this.fallbackAnchorEl = null;
+      this.fallbackAnchorOrigin = null;
+    }
+    const nextAnchoredAttr = dock.anchored ? 'true' : 'false';
+    if (bar.getAttribute('data-fn-dock-anchored') !== nextAnchoredAttr) {
+      bar.setAttribute('data-fn-dock-anchored', nextAnchoredAttr);
+    }
 
     const nextLeft = `${dock.left}px`;
     const nextRight = 'auto';
@@ -492,7 +560,7 @@ export class InPageControlsOverlay {
       sleepBtn?.classList.toggle('is-active', timerActive || this.sleepMenuOpen);
       sleepBtn?.classList.toggle('has-badge', Boolean(badgeText));
       const sleepBadge = bar.querySelector('[data-fn-sleep-badge]');
-      if (sleepBadge) {
+      if (sleepBadge && sleepBadge.textContent !== badgeText) {
         sleepBadge.textContent = badgeText;
       }
     }

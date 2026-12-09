@@ -109,6 +109,20 @@ describe('ConfigStore 与配置规范化', () => {
     expect(sanitizeConfig({ desktopLyricsColor: '#fff' }).desktopLyricsColor).toBe('');
   });
 
+  it('规范化自定义应用名称与 Dock/托盘图标配置', () => {
+    const cfg = sanitizeConfig({
+      customAppName: '  私人   音乐台  ',
+      customDockIconPath: ' /tmp/dock-1.png ',
+      customTrayIconPath: 'bad\u0000path.png',
+      customTrayIconTemplate: true,
+    });
+
+    expect(cfg.customAppName).toBe('私人 音乐台');
+    expect(cfg.customDockIconPath).toBe('/tmp/dock-1.png');
+    expect(cfg.customTrayIconPath).toBe('');
+    expect(cfg.customTrayIconTemplate).toBe(true);
+  });
+
   it('配置未发生实际变更时短路跳过冗余写盘与广播', async () => {
     const filePath = createTempConfigPath();
     const store = new ConfigStore(filePath);

@@ -71,6 +71,41 @@ export class AudioEffectsEngine {
 
       return connectRaw(origConnect, this, destination, outputIndex, inputIndex);
     } as typeof AudioNode.prototype.connect;
+
+    // 对称 Hook disconnect：宿主调用 node.disconnect(ctx.destination) 时重定向至 chain.inputGain，
+    // 避免抛出 InvalidAccessError 打断宿主切歌或资源释放状态机
+    const origDisconnect = AudioNode.prototype.disconnect as unknown as (
+      this: AudioNode,
+      ...args: unknown[]
+    ) => void;
+    if (typeof origDisconnect === 'function') {
+      AudioNode.prototype.disconnect = function (this: AudioNode, ...args: unknown[]): void {
+        try {
+          const ctx = this.context as AudioContext | undefined;
+          if (
+            args.length > 0 &&
+            ctx &&
+            args[0] === ctx.destination &&
+            !engine.internalNodes.has(this)
+          ) {
+            const chain = engine.chains.get(ctx);
+            if (chain) {
+              try {
+                origDisconnect.apply(this, [chain.inputGain, ...args.slice(1)]);
+                return;
+              } catch {
+                // 回退至原生 disconnect 尝试
+              }
+            }
+          }
+          origDisconnect.apply(this, args);
+        } catch (err) {
+          if ((err as { name?: string } | null)?.name !== 'InvalidAccessError') {
+            throw err;
+          }
+        }
+      } as typeof AudioNode.prototype.disconnect;
+    }
   }
 
   /**
@@ -89,6 +124,7 @@ export class AudioEffectsEngine {
         }
       }
       if (!this.mediaAudioContext || this.mediaAudioContext.state === 'closed') {
+        // 经由 window.AudioContext 创建以便纳入 mediaElementHook 的输出设备（setSinkId）与关闭自动清理追踪
         this.mediaAudioContext = new window.AudioContext();
       }
       if (
@@ -212,12 +248,30 @@ export class AudioEffectsEngine {
     }
   }
 
+  private cleanupClosedContext(ctx: AudioContext): void {
+    this.chains.delete(ctx);
+    if (this.mediaAudioContext === ctx) {
+      this.mediaAudioContext = null;
+    }
+  }
+
   private getOrCreateChain(ctx: AudioContext): AudioContextChain | null {
     const existing = this.chains.get(ctx);
     if (existing) return existing;
     const chain = buildAudioContextChain(ctx, this.internalNodes, this.origConnect);
     if (!chain) return null;
     this.chains.set(ctx, chain);
+    if (typeof ctx.addEventListener === 'function') {
+      const onStateChange = () => {
+        if (ctx.state === 'closed') {
+          this.cleanupClosedContext(ctx);
+          if (typeof ctx.removeEventListener === 'function') {
+            ctx.removeEventListener('statechange', onStateChange);
+          }
+        }
+      };
+      ctx.addEventListener('statechange', onStateChange);
+    }
     syncAudioChainParameters(chain, this.config, this.internalNodes, this.origConnect);
     return chain;
   }

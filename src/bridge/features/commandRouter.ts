@@ -13,6 +13,7 @@ import type { SpectrumReporter } from '../spectrumAnalyzer';
 import { triggerFavoriteButton } from './favoriteAction';
 import type { LyricCoordinator } from './lyricCoordinator';
 import type { MacosAppearanceController } from './macosAppearance';
+import type { PageVisibilityController } from './pageVisibility';
 
 export interface CommandRouterDeps {
   state: PlaybackState;
@@ -24,6 +25,7 @@ export interface CommandRouterDeps {
   macosAppearance: MacosAppearanceController;
   controlsOverlay: InPageControlsOverlay;
   spectrumReporter: SpectrumReporter | null;
+  pageVisibility?: PageVisibilityController;
   getDeviceMonitor: () => AudioDeviceMonitor | null;
   isLocalAudioEffectsDirty?: () => boolean;
 }
@@ -44,6 +46,7 @@ export function createCommandRouter(deps: CommandRouterDeps): (cmd: PlayerComman
     macosAppearance,
     controlsOverlay,
     spectrumReporter,
+    pageVisibility,
     getDeviceMonitor,
     isLocalAudioEffectsDirty,
   } = deps;
@@ -139,6 +142,9 @@ export function createCommandRouter(deps: CommandRouterDeps): (cmd: PlayerComman
           }
           controlsOverlay.updateOverlayState(nextOverlay);
         }
+        break;
+      case 'setWindowVisibility':
+        pageVisibility?.setWindowVisible(Boolean(payload));
         break;
     }
   };

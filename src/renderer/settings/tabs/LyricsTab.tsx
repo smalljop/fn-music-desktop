@@ -134,8 +134,8 @@ export function LyricsTab({ config, patchConfig, showToast }: LyricsTabProps) {
         </SettingRow>
 
         <SettingRow
-          label="锁定桌面歌词（鼠标穿透）"
-          description="开启后点击操作将穿透歌词，可在菜单栏解锁"
+          label="锁定桌面歌词"
+          description="锁定后歌词不可拖拽、不挡下方鼠标点击，可在菜单栏或此处解锁"
           disabled={!config.desktopLyricsEnabled}
         >
           <Switch
@@ -143,7 +143,7 @@ export function LyricsTab({ config, patchConfig, showToast }: LyricsTabProps) {
             onCheckedChange={(checked) =>
               void patchConfig(
                 { desktopLyricsLocked: checked },
-                checked ? '已开启鼠标穿透' : '已解锁桌面歌词',
+                checked ? '已锁定桌面歌词' : '已解锁桌面歌词',
               )
             }
           />

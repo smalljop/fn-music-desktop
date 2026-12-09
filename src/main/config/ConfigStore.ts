@@ -13,6 +13,10 @@ import {
   MIN_PROBE_TIMEOUT_MS,
 } from '../../shared/constants';
 import {
+  sanitizeCustomAppName,
+  sanitizeCustomIconPath,
+} from '../../shared/branding';
+import {
   createDefaultAudioEffectsConfig,
   sanitizeAudioEffectsConfig,
 } from '../../shared/audioEffects';
@@ -102,6 +106,10 @@ export function createDefaultConfig(): AppConfig {
     themeAccent: DEFAULT_THEME_ACCENT,
     themeColor: DEFAULT_THEME_COLOR,
     visualizerStyle: DEFAULT_VISUALIZER_STYLE,
+    customAppName: '',
+    customDockIconPath: '',
+    customTrayIconPath: '',
+    customTrayIconTemplate: false,
     mainWindowBounds: null,
     lyricsWindowBounds: null,
     miniPlayerBounds: null,
@@ -177,6 +185,13 @@ export function sanitizeConfig(raw: Partial<AppConfig> | null | undefined): AppC
     themeAccent: themePalette.id,
     themeColor: themePalette.primary,
     visualizerStyle: sanitizeVisualizerStyle(raw.visualizerStyle),
+    customAppName: sanitizeCustomAppName(raw.customAppName),
+    customDockIconPath: sanitizeCustomIconPath(raw.customDockIconPath),
+    customTrayIconPath: sanitizeCustomIconPath(raw.customTrayIconPath),
+    customTrayIconTemplate:
+      typeof raw.customTrayIconTemplate === 'boolean'
+        ? raw.customTrayIconTemplate
+        : defaults.customTrayIconTemplate,
     mainWindowBounds: sanitizeBounds(raw.mainWindowBounds),
     lyricsWindowBounds: sanitizeBounds(raw.lyricsWindowBounds),
     miniPlayerBounds: sanitizeBounds(raw.miniPlayerBounds),

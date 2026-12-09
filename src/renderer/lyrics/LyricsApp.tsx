@@ -141,11 +141,11 @@ export function LyricsApp() {
           : 'border border-transparent bg-transparent',
       )}
     >
-      {/* 悬停工具栏（平时完全隐藏，不占视线） */}
+      {/* 悬停工具栏（平时完全隐藏，不占视线且不挂载多余 backdrop-filter 合成层） */}
       <div
         className={cn(
-          'mb-1.5 flex items-center gap-0.5 rounded-full border border-white/[0.12] bg-black/55 px-2 py-1 backdrop-blur-md transition-all duration-150',
-          showChrome ? 'opacity-100 translate-y-0' : 'pointer-events-none opacity-0 -translate-y-1',
+          'mb-1.5 flex items-center gap-0.5 rounded-full border border-white/[0.12] bg-black/55 px-2 py-1 transition-opacity duration-150',
+          showChrome ? 'opacity-100 backdrop-blur-md' : 'pointer-events-none opacity-0',
         )}
       >
         <span
@@ -249,7 +249,7 @@ export function LyricsApp() {
           <Button
             variant="ghost"
             size="iconSm"
-            title={locked ? '已锁定' : '锁定鼠标穿透'}
+            title={locked ? '已锁定歌词' : '锁定歌词位置（不挡鼠标点击）'}
             onClick={() => void window.fnMusic.saveConfig({ desktopLyricsLocked: true })}
           >
             {locked ? (
@@ -270,8 +270,13 @@ export function LyricsApp() {
         </div>
       </div>
 
-      {/* 歌词主体 */}
-      <div className="flex w-full flex-col items-center text-center">
+      {/* 歌词主体（悬停未锁定时整个歌词区域均可直接按住拖拽，外层留白边保证 mouseenter/mouseleave 灵敏） */}
+      <div
+        className={cn(
+          'flex w-full flex-1 flex-col items-center justify-center text-center',
+          showChrome && 'app-drag cursor-grab',
+        )}
+      >
         <div
           className="w-full truncate font-semibold leading-[1.35] tracking-tight transition-colors"
           style={{

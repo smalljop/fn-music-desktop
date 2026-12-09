@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs';
 import { Menu, type Rectangle, Tray, nativeImage } from 'electron';
-import { APP_DISPLAY_NAME } from '../../shared/constants';
+import { resolveAppDisplayName } from '../../shared/branding';
 import type { AppConfig, PlaybackState, PlayerCommand } from '../../shared/types';
 import { formatTrayText } from '../../shared/url';
-import { resolveResourcePath } from '../windows/windowUtils';
+import { resolveDefaultTrayIconPath } from './CustomIconService';
 
 export interface TrayCallbacks {
   onTrayClick: (bounds: Rectangle) => void;
@@ -38,15 +39,8 @@ export class TrayController {
 
   init(): void {
     if (this.tray) return;
-    const iconPath = resolveResourcePath('tray-icon.png');
-    const rawIcon = nativeImage.createFromPath(iconPath);
-    const icon = rawIcon.isEmpty() ? nativeImage.createEmpty() : rawIcon.resize({ width: 18, height: 18 });
-    if (process.platform === 'darwin') {
-      icon.setTemplateImage(true);
-    }
-
-    this.tray = new Tray(icon);
-    this.tray.setToolTip(APP_DISPLAY_NAME);
+    this.tray = new Tray(this.buildTrayIcon());
+    this.tray.setToolTip(resolveAppDisplayName(this.currentConfig.customAppName));
     this.tray.on('click', () => {
       if (this.tray) {
         this.callbacks.onTrayClick(this.tray.getBounds());
@@ -62,9 +56,33 @@ export class TrayController {
   }
 
   updateConfig(config: AppConfig): void {
+    const prev = this.currentConfig;
     this.currentConfig = config;
+    if (
+      config.customTrayIconPath !== prev.customTrayIconPath ||
+      config.customTrayIconTemplate !== prev.customTrayIconTemplate
+    ) {
+      this.tray?.setImage(this.buildTrayIcon());
+    }
+    if (config.customAppName !== prev.customAppName) {
+      this.tray?.setToolTip(resolveAppDisplayName(config.customAppName));
+    }
     this.syncTitle();
     this.syncMenu(false);
+  }
+
+  private buildTrayIcon(): Electron.NativeImage {
+    const customPath = this.currentConfig.customTrayIconPath;
+    const useCustom = Boolean(customPath && existsSync(customPath));
+    const iconPath = useCustom ? customPath : resolveDefaultTrayIconPath();
+    const rawIcon = nativeImage.createFromPath(iconPath);
+    const icon = rawIcon.isEmpty()
+      ? nativeImage.createEmpty()
+      : rawIcon.resize({ width: 18, height: 18, quality: 'best' });
+    if (process.platform === 'darwin') {
+      icon.setTemplateImage(useCustom ? this.currentConfig.customTrayIconTemplate : true);
+    }
+    return icon;
   }
 
   updatePlaybackState(state: PlaybackState): void {
@@ -110,6 +128,7 @@ export class TrayController {
 
     const s = this.currentState;
     const c = this.currentConfig;
+    const displayName = resolveAppDisplayName(c.customAppName);
     const signature = [
       s.title,
       s.artist,
@@ -118,6 +137,7 @@ export class TrayController {
       c.showTrayLyric ? '1' : '0',
       c.desktopLyricsEnabled ? '1' : '0',
       c.desktopLyricsLocked ? '1' : '0',
+      displayName,
     ].join('|');
 
     if (!force && signature === this.lastMenuSignature) return;
@@ -160,7 +180,7 @@ export class TrayController {
         click: () => this.callbacks.onToggleDesktopLyrics(),
       },
       {
-        label: '锁定桌面歌词（鼠标穿透）',
+        label: '锁定桌面歌词',
         type: 'checkbox',
         checked: c.desktopLyricsLocked,
         enabled: c.desktopLyricsEnabled,
@@ -181,7 +201,7 @@ export class TrayController {
       },
       { type: 'separator' },
       {
-        label: `退出${APP_DISPLAY_NAME}`,
+        label: `退出${displayName}`,
         click: () => this.callbacks.onQuit(),
       },
     ]);

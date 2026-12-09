@@ -67,10 +67,8 @@ export class TrayPopoverWindow extends FloatingWindowBase {
     }
   }
 
-  broadcastMiniPlayerVisibility(visible: boolean): void {
-    if (this.win && !this.win.isDestroyed()) {
-      this.win.webContents.send(IPC_CHANNELS.MINI_PLAYER_VISIBILITY_CHANGED, visible);
-    }
+  broadcastMiniPlayerVisibility(visible: boolean, force = false): void {
+    this.sendToWindow(IPC_CHANNELS.MINI_PLAYER_VISIBILITY_CHANGED, visible, force);
   }
 
   private showNearTray(trayBounds: Rectangle): void {

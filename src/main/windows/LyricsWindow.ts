@@ -14,6 +14,23 @@ import {
 } from './windowUtils';
 
 /**
+ * 生成桌面歌词窗口关心的播放状态签名：
+ * 仅包含实际渲染字段，忽略每秒变动的 position/duration/artworkUrl/isFavorite，
+ * 避免播放期间每秒向桌面歌词窗口广播 IPC 并触发 React 整树重渲染。
+ */
+export function buildLyricsPlaybackSignature(state: PlaybackState): string {
+  return [
+    state.title,
+    state.artist,
+    state.album,
+    state.isPlaying ? '1' : '0',
+    state.currentLyric,
+    state.nextLyric,
+    state.translatedLyric,
+  ].join('|');
+}
+
+/**
  * 桌面歌词悬浮窗控制器：
  * - 透明无边框、置顶、支持鼠标穿透锁定
  * - 开启 setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) 覆盖全屏应用与多桌面
@@ -21,6 +38,7 @@ import {
 export class LyricsWindow {
   private win: BrowserWindow | null = null;
   private isQuitting = false;
+  private lastBroadcastSignature = '';
 
   constructor(
     private readonly configStore: ConfigStore,
@@ -55,7 +73,8 @@ export class LyricsWindow {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: false,
-        backgroundThrottling: false,
+        // 允许隐藏态后台节流：歌词关闭隐藏后由 Chromium 原生冻结渲染器与合成器
+        backgroundThrottling: true,
       },
     });
 
@@ -97,6 +116,7 @@ export class LyricsWindow {
     });
 
     win.on('closed', () => {
+      this.lastBroadcastSignature = '';
       this.win = null;
     });
 
@@ -135,9 +155,12 @@ export class LyricsWindow {
   }
 
   broadcastPlaybackState(state: PlaybackState, force = false): void {
-    if (this.win && !this.win.isDestroyed() && (force || this.win.isVisible())) {
-      this.win.webContents.send(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, state);
-    }
+    if (!this.win || this.win.isDestroyed()) return;
+    if (!force && !this.win.isVisible()) return;
+    const signature = buildLyricsPlaybackSignature(state);
+    if (!force && signature === this.lastBroadcastSignature) return;
+    this.lastBroadcastSignature = signature;
+    this.win.webContents.send(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, state);
   }
 
   markQuitting(): void {

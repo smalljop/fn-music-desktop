@@ -179,7 +179,7 @@ export function AudioVisualizer({
     };
 
     const tick = (now: number) => {
-      // Electron 托盘弹窗/迷你窗为避免唤醒卡顿关闭了 backgroundThrottling，隐藏后必须主动停表避免 60fps 后台空转
+      // 浮窗隐藏后主动停表，与 Chromium backgroundThrottling 双重保障零后台 rAF 空转
       if (document.hidden) {
         rafRef.current = null;
         lastTimeRef.current = 0;
@@ -282,7 +282,7 @@ export function AudioVisualizer({
       <canvas ref={canvasRef} className="block h-full w-full" />
 
       {interactive && (
-        <span className="pointer-events-none absolute top-0.5 right-1 inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#181623]/80 px-1.5 py-0.5 text-[10px] leading-none text-white/75 opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100">
+        <span className="pointer-events-none absolute top-0.5 right-1 inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-[#181623]/92 px-1.5 py-0.5 text-[10px] leading-none text-white/75 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
           <Sparkles className="h-2.5 w-2.5 text-brand-hover" strokeWidth={1.9} />
           {preset.label}
         </span>

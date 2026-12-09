@@ -1,6 +1,8 @@
-import { Menu, app } from 'electron';
+import { existsSync } from 'node:fs';
+import { Menu, app, nativeImage } from 'electron';
 import type { AppConfig, PlaybackState, PlayerCommand } from '../../shared/types';
 import { formatTrayText } from '../../shared/url';
+import { resolveDefaultDockIconPath } from './CustomIconService';
 
 export interface DockCallbacks {
   onPlayerCommand: (cmd: PlayerCommand) => void;
@@ -13,6 +15,7 @@ export interface DockCallbacks {
  */
 export class DockController {
   private lastSignature = '';
+  private lastIconPath = '';
   private currentConfig: AppConfig;
   private currentState: PlaybackState;
 
@@ -26,12 +29,38 @@ export class DockController {
   }
 
   init(): void {
+    this.applyDockIcon(true);
     this.sync(true);
   }
 
   updateConfig(config: AppConfig): void {
+    const iconChanged = config.customDockIconPath !== this.currentConfig.customDockIconPath;
     this.currentConfig = config;
+    if (iconChanged) {
+      this.applyDockIcon(false);
+    }
     this.sync(false);
+  }
+
+  private applyDockIcon(force: boolean): void {
+    if (process.platform !== 'darwin' || !app.dock) return;
+    const customPath = this.currentConfig.customDockIconPath;
+    const hasCustom = Boolean(customPath && existsSync(customPath));
+    // 正式版未自定义图标且初始启动时保持 .app 包内默认 icns，避免冗余设置
+    if (!hasCustom && app.isPackaged && !this.lastIconPath && force) {
+      return;
+    }
+
+    const targetPath = hasCustom ? customPath : resolveDefaultDockIconPath();
+    if (!force && targetPath === this.lastIconPath) return;
+
+    if (targetPath && existsSync(targetPath)) {
+      const icon = nativeImage.createFromPath(targetPath);
+      if (!icon.isEmpty()) {
+        app.dock.setIcon(icon);
+        this.lastIconPath = targetPath;
+      }
+    }
   }
 
   updatePlaybackState(state: PlaybackState): void {

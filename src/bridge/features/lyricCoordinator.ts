@@ -12,7 +12,7 @@ export function nowMs(): number {
 }
 
 function readDomFallbackLyric(): string {
-  if (typeof document === 'undefined') return '';
+  if (typeof document === 'undefined' || document.hidden) return '';
   const selectors = [
     '[class*="lyric" i] [class*="active" i]',
     '[class*="lyric" i] [data-active="true"]',
@@ -53,6 +53,7 @@ export class LyricCoordinator {
   private reportTimer: ReturnType<typeof setTimeout> | null = null;
   private progressTimer: ReturnType<typeof setInterval> | null = null;
   private progressLoopEnabled = false;
+  private externalHidden = false;
   private lastDomFallbackAtMs = 0;
   private readonly positionAnchor: PositionAnchor = {
     position: 0,
@@ -142,6 +143,10 @@ export class LyricCoordinator {
     }, 1500);
   }
 
+  setExternalHidden(hidden: boolean): void {
+    this.externalHidden = Boolean(hidden);
+  }
+
   syncLyricForCurrentTime(): void {
     const { state } = this.options;
     if (this.lyricLines.length > 0) {
@@ -158,9 +163,9 @@ export class LyricCoordinator {
       }
       return;
     }
-    // 无结构化 LRC 时仅在播放中且节流（>= 600ms）扫描 DOM 兜底歌词，避免纯音乐曲目 5Hz 全树属性选择器扫描
+    // 无结构化 LRC 时仅在播放中且窗口可见时节流（>= 600ms）扫描 DOM 兜底歌词，避免纯音乐曲目 5Hz 全树属性选择器扫描
     const now = nowMs();
-    if (state.isPlaying && now - this.lastDomFallbackAtMs >= 600) {
+    if (state.isPlaying && !this.externalHidden && now - this.lastDomFallbackAtMs >= 600) {
       this.lastDomFallbackAtMs = now;
       const domLyric = readDomFallbackLyric();
       if (domLyric) {
@@ -205,6 +210,22 @@ export class LyricCoordinator {
   startProgressLoop(): void {
     this.progressLoopEnabled = true;
     this.syncProgressLoop();
+  }
+
+  dispose(): void {
+    this.progressLoopEnabled = false;
+    if (this.progressTimer) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = null;
+    }
+    if (this.reportTimer) {
+      clearTimeout(this.reportTimer);
+      this.reportTimer = null;
+    }
+    if (this.onlineLyricTimer) {
+      clearTimeout(this.onlineLyricTimer);
+      this.onlineLyricTimer = null;
+    }
   }
 
   /**

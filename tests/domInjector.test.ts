@@ -406,4 +406,90 @@ describe('DomInjector 通用 DOM 注入工具类', () => {
 
     injector.stop();
   });
+
+  it('页面处于 document.hidden 隐藏态时挂起 MutationObserver 同步，恢复可见后再补同步', () => {
+    const { body, fakeDoc } = installFakeDom();
+    const origMutationObserver = globalThis.MutationObserver;
+    const visibilityListeners = new Set<() => void>();
+    let hidden = false;
+    let observeCalls = 0;
+    let disconnectCalls = 0;
+    const observerCallbacks: Array<() => void> = [];
+    const triggerObserver = () => {
+      for (const cb of observerCallbacks) cb();
+    };
+
+    Object.defineProperty(fakeDoc, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    Object.assign(fakeDoc, {
+      addEventListener: (type: string, fn: () => void) => {
+        if (type === 'visibilitychange') visibilityListeners.add(fn);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        if (type === 'visibilitychange') visibilityListeners.delete(fn);
+      },
+    });
+
+    class FakeMutationObserver {
+      constructor(cb: () => void) {
+        observerCallbacks.push(cb);
+      }
+      observe() {
+        observeCalls += 1;
+      }
+      disconnect() {
+        disconnectCalls += 1;
+      }
+      takeRecords() {
+        return [];
+      }
+    }
+
+    Object.defineProperty(globalThis, 'MutationObserver', {
+      configurable: true,
+      value: FakeMutationObserver,
+    });
+
+    try {
+      const resolvePrimary = vi.fn(() => null as HTMLElement | null);
+      const injector = new DomInjector({ observeDebounceMs: 0 });
+      injector.registerSlot({
+        id: 'slot-hidden-guard',
+        create: () => createFakeNode('div') as unknown as HTMLElement,
+        targets: [
+          { mode: 'primary', resolve: resolvePrimary, position: 'append' },
+          { mode: 'fallback', resolve: () => body as unknown as HTMLElement, position: 'append' },
+        ],
+      });
+
+      injector.start();
+      expect(resolvePrimary).toHaveBeenCalledTimes(1);
+      expect(observeCalls).toBe(1);
+
+      // 切到隐藏态并触发 visibilitychange：应主动 disconnect 观察者，期间不执行任何 DOM 查询
+      hidden = true;
+      for (const fn of visibilityListeners) fn();
+      const disconnectsAfterHide = disconnectCalls;
+      expect(disconnectsAfterHide).toBeGreaterThanOrEqual(2);
+      triggerObserver();
+      triggerObserver();
+      expect(resolvePrimary).toHaveBeenCalledTimes(1);
+
+      // 恢复可见后触发 visibilitychange，应重新 observe 并自动补发一次同步
+      hidden = false;
+      for (const fn of visibilityListeners) fn();
+      expect(observeCalls).toBe(2);
+      expect(resolvePrimary).toHaveBeenCalledTimes(2);
+
+      injector.stop();
+      expect(visibilityListeners.size).toBe(0);
+    } finally {
+      Object.defineProperty(globalThis, 'MutationObserver', {
+        configurable: true,
+        value: origMutationObserver,
+      });
+    }
+  });
 });

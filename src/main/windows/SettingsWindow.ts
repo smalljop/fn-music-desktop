@@ -1,10 +1,11 @@
 import { BrowserWindow } from 'electron';
+import { resolveAppDisplayName } from '../../shared/branding';
 import {
-  APP_DISPLAY_NAME,
   DEFAULT_SETTINGS_WINDOW_SIZE,
   IPC_CHANNELS,
 } from '../../shared/constants';
 import type { AppConfig } from '../../shared/types';
+import type { ConfigStore } from '../config/ConfigStore';
 import { resolvePreloadPath, resolveRendererHtmlPath } from './windowUtils';
 
 /**
@@ -12,6 +13,12 @@ import { resolvePreloadPath, resolveRendererHtmlPath } from './windowUtils';
  */
 export class SettingsWindow {
   private win: BrowserWindow | null = null;
+
+  constructor(private readonly configStore: ConfigStore) {}
+
+  getWindow(): BrowserWindow | null {
+    return this.win && !this.win.isDestroyed() ? this.win : null;
+  }
 
   open(): BrowserWindow {
     if (this.win && !this.win.isDestroyed()) {
@@ -21,12 +28,13 @@ export class SettingsWindow {
       return this.win;
     }
 
+    const displayName = resolveAppDisplayName(this.configStore.get().customAppName);
     const win = new BrowserWindow({
       width: DEFAULT_SETTINGS_WINDOW_SIZE.width,
       height: DEFAULT_SETTINGS_WINDOW_SIZE.height,
       minWidth: DEFAULT_SETTINGS_WINDOW_SIZE.minWidth,
       minHeight: DEFAULT_SETTINGS_WINDOW_SIZE.minHeight,
-      title: `${APP_DISPLAY_NAME} · 偏好设置`,
+      title: `${displayName} · 偏好设置`,
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 16, y: 16 },
       backgroundColor: process.platform === 'darwin' ? '#00000000' : '#171520',
@@ -55,6 +63,14 @@ export class SettingsWindow {
     this.win = win;
     void win.loadFile(resolveRendererHtmlPath('settings'));
     return win;
+  }
+
+  applyConfig(next: AppConfig, prev: AppConfig): void {
+    const win = this.getWindow();
+    if (!win) return;
+    if (next.customAppName !== prev.customAppName) {
+      win.setTitle(`${resolveAppDisplayName(next.customAppName)} · 偏好设置`);
+    }
   }
 
   broadcastConfig(config: AppConfig): void {
