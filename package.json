@@ -14,7 +14,8 @@
     "start": "pnpm run build && electron .",
     "test": "vitest run",
     "pack:mac": "pnpm run build && electron-builder --mac dir --arm64",
-    "dist:mac": "pnpm run build && electron-builder --mac dmg --universal"
+    "dist:mac": "pnpm run build && electron-builder --mac dmg --universal",
+    "release": "bash scripts/release.sh"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

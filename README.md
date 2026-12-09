@@ -135,4 +135,10 @@ pnpm run dist:mac
 
 # 或使用一键发布打包脚本（自动执行单元测试 + 构建 + 签名校验 + 生成 Universal .dmg）
 bash scripts/build-mac.sh
+
+# 一键发版到 GitHub Releases（自动同步版本号 + 测试构建 + 打 Tag + 推送触发云端打包发布）
+bash scripts/release.sh 0.2
+
+# 一键发版并同时在本机额外生成一份 Universal .dmg
+bash scripts/release.sh 0.2 --local-dmg
 ```
