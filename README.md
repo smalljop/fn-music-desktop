@@ -142,3 +142,9 @@ bash scripts/release.sh 0.2
 # 一键发版并同时在本机额外生成一份 Universal .dmg
 bash scripts/release.sh 0.2 --local-dmg
 ```
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

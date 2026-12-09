@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "飞牛音乐 macOS 桌面增强版 (Electron)",
+  "license": "MIT",
   "author": "FnOS Music Desktop",
   "main": "dist/main/index.cjs",
   "type": "module",
