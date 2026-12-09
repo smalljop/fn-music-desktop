@@ -4,7 +4,7 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Github,
+  Globe,
   Loader2,
   Mail,
   Music2,
@@ -182,7 +182,7 @@ export function AboutTab({ showToast }: AboutTabProps) {
 
         <SettingRow label="开源仓库" description="查看源码、提交反馈与历史版本">
           <Button variant="glass" size="xs" onClick={() => handleOpenExternal(APP_REPO_URL)}>
-            <Github className="h-3.5 w-3.5" strokeWidth={1.9} />
+            <Globe className="h-3.5 w-3.5" strokeWidth={1.9} />
             GitHub 主页
           </Button>
         </SettingRow>
