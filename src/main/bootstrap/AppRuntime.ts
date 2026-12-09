@@ -44,6 +44,8 @@ export class AppRuntime {
   private readonly shortcutManager: ShortcutManager;
   private sessionController: SessionController | null = null;
   private lastSentSpectrumActive = false;
+  private isQuitting = false;
+  private gpuRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly configStore: ConfigStore) {
     const initialConfig = configStore.get();
@@ -280,6 +282,21 @@ export class AppRuntime {
       this.mainWindow.showAndFocus();
     });
 
+    // GPU 进程异常退出后 Chromium 会自动拉起新 GPU 进程；延迟通知各可见窗口重绘合成帧，避免残留空白空壳
+    app.on('child-process-gone', (_event, details) => {
+      if (this.isQuitting || details.type !== 'GPU') return;
+      if (this.gpuRecoveryTimer) clearTimeout(this.gpuRecoveryTimer);
+      this.gpuRecoveryTimer = setTimeout(() => {
+        this.gpuRecoveryTimer = null;
+        if (this.isQuitting) return;
+        this.mainWindow.invalidateIfVisible();
+        this.settingsWindow.invalidateIfVisible();
+        this.lyricsWindow.invalidateIfVisible();
+        this.popoverWindow.invalidateIfVisible();
+        this.miniPlayerWindow.invalidateIfVisible();
+      }, 150);
+    });
+
     app.on('window-all-closed', () => {
       // macOS 后台驻留托盘，不自动退出
       if (process.platform !== 'darwin') {
@@ -338,7 +355,13 @@ export class AppRuntime {
   }
 
   private markAllQuitting(): void {
+    this.isQuitting = true;
+    if (this.gpuRecoveryTimer) {
+      clearTimeout(this.gpuRecoveryTimer);
+      this.gpuRecoveryTimer = null;
+    }
     this.mainWindow.markQuitting();
+    this.settingsWindow.markQuitting();
     this.lyricsWindow.markQuitting();
     this.miniPlayerWindow.markQuitting();
     this.popoverWindow.markQuitting();

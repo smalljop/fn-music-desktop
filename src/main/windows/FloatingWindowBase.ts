@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '../../shared/constants';
 import type { AppConfig, PlaybackState, SleepTimerState } from '../../shared/types';
 import {
   attachRendererCrashRecovery,
+  invalidateWindowIfVisible,
   resolvePreloadPath,
   resolveRendererHtmlPath,
 } from './windowUtils';
@@ -137,6 +138,10 @@ export abstract class FloatingWindowBase {
 
   broadcastSpectrum(bars: number[]): void {
     this.sendToWindow(IPC_CHANNELS.AUDIO_SPECTRUM_UPDATED, bars, false);
+  }
+
+  invalidateIfVisible(): void {
+    invalidateWindowIfVisible(this.win);
   }
 
   markQuitting(): void {

@@ -8,6 +8,7 @@ import type { ConfigStore } from '../config/ConfigStore';
 import {
   attachDebouncedBoundsSaver,
   attachRendererCrashRecovery,
+  invalidateWindowIfVisible,
   resolvePreloadPath,
   resolveRendererHtmlPath,
   resolveVisibleBounds,
@@ -161,6 +162,10 @@ export class LyricsWindow {
     if (!force && signature === this.lastBroadcastSignature) return;
     this.lastBroadcastSignature = signature;
     this.win.webContents.send(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, state);
+  }
+
+  invalidateIfVisible(): void {
+    invalidateWindowIfVisible(this.win);
   }
 
   markQuitting(): void {

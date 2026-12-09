@@ -9,13 +9,14 @@ import type {
   AppConfig,
   AudioOutputDevice,
   PlayerCommand,
-  VibrancyMode,
 } from '../../shared/types';
 import { extractHostname, normalizeMusicUrl } from '../../shared/url';
 import type { ConfigStore } from '../config/ConfigStore';
 import {
   attachDebouncedBoundsSaver,
   buildCleanChromeUserAgent,
+  invalidateWindowIfVisible,
+  resolveElectronVibrancy,
   resolvePreloadPath,
   resolveRendererHtmlPath,
   resolveVisibleBounds,
@@ -79,7 +80,7 @@ export class MainWindow {
 
     const config = this.configStore.get();
     const bounds = resolveVisibleBounds(config.mainWindowBounds, DEFAULT_MAIN_WINDOW_SIZE);
-    const vibrancy = this.toElectronVibrancy(config.vibrancyMode);
+    const vibrancy = resolveElectronVibrancy(config.vibrancyMode);
 
     const win = new BrowserWindow({
       ...bounds,
@@ -302,7 +303,7 @@ export class MainWindow {
     if (!win) return;
 
     if (next.vibrancyMode !== prev.vibrancyMode) {
-      const vibrancy = this.toElectronVibrancy(next.vibrancyMode);
+      const vibrancy = resolveElectronVibrancy(next.vibrancyMode);
       win.setBackgroundColor(vibrancy ? '#00000000' : '#14121b');
       if (process.platform === 'darwin') {
         win.setVibrancy(vibrancy);
@@ -369,6 +370,10 @@ export class MainWindow {
     this.clearUnresponsiveTimer();
   }
 
+  invalidateIfVisible(): void {
+    invalidateWindowIfVisible(this.win);
+  }
+
   private promptUnresponsiveRecovery(win: BrowserWindow): void {
     if (this.isQuitting || win.isDestroyed() || this.showingUnresponsiveDialog) return;
     this.showingUnresponsiveDialog = true;
@@ -410,14 +415,5 @@ export class MainWindow {
       clearTimeout(this.unresponsiveTimer);
       this.unresponsiveTimer = null;
     }
-  }
-
-  private toElectronVibrancy(
-    mode: VibrancyMode,
-  ): 'under-window' | 'sidebar' | null {
-    if (mode === 'under-window' || mode === 'sidebar') {
-      return mode;
-    }
-    return null;
   }
 }

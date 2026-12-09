@@ -9,6 +9,8 @@ import {
   attachDebouncedBoundsSaver,
   attachRendererCrashRecovery,
   buildCleanChromeUserAgent,
+  invalidateWindowIfVisible,
+  resolveElectronVibrancy,
 } from '../src/main/windows/windowUtils';
 import type { WindowBounds } from '../src/shared/types';
 
@@ -189,5 +191,38 @@ describe('windowUtils 公共窗口工具', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('正确映射毛玻璃配置并在窗口可见且未销毁时请求重绘', () => {
+    expect(resolveElectronVibrancy('under-window')).toBe('under-window');
+    expect(resolveElectronVibrancy('sidebar')).toBe('sidebar');
+    expect(resolveElectronVibrancy('none')).toBeNull();
+
+    const invalidate = vi.fn();
+    expect(invalidateWindowIfVisible(null)).toBe(false);
+    expect(
+      invalidateWindowIfVisible({
+        isDestroyed: () => true,
+        isVisible: () => true,
+        webContents: { invalidate },
+      } as never),
+    ).toBe(false);
+    expect(
+      invalidateWindowIfVisible({
+        isDestroyed: () => false,
+        isVisible: () => false,
+        webContents: { invalidate },
+      } as never),
+    ).toBe(false);
+    expect(invalidate).not.toHaveBeenCalled();
+
+    expect(
+      invalidateWindowIfVisible({
+        isDestroyed: () => false,
+        isVisible: () => true,
+        webContents: { invalidate },
+      } as never),
+    ).toBe(true);
+    expect(invalidate).toHaveBeenCalledTimes(1);
   });
 });

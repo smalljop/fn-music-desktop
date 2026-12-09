@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, type BrowserWindow, screen } from 'electron';
-import type { WindowBounds } from '../../shared/types';
+import type { VibrancyMode, WindowBounds } from '../../shared/types';
 
 export type RendererPage = 'launcher' | 'lyrics' | 'settings' | 'popover' | 'mini';
 
@@ -194,4 +194,27 @@ export function attachRendererCrashRecovery(
     },
   );
   win.on('closed', clearRetryTimer);
+}
+
+/**
+ * 将应用配置中的毛玻璃模式转换为 Electron BrowserWindow vibrancy 参数
+ */
+export function resolveElectronVibrancy(
+  mode: VibrancyMode,
+): 'under-window' | 'sidebar' | null {
+  if (mode === 'under-window' || mode === 'sidebar') {
+    return mode;
+  }
+  return null;
+}
+
+/**
+ * 窗口存活且可见时请求 Chromium 重新提交合成帧（用于 GPU 进程异常恢复后消除空白空壳）
+ */
+export function invalidateWindowIfVisible(win: BrowserWindow | null | undefined): boolean {
+  if (!win || win.isDestroyed() || !win.isVisible()) {
+    return false;
+  }
+  win.webContents.invalidate();
+  return true;
 }

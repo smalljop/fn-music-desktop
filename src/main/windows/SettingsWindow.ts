@@ -6,13 +6,22 @@ import {
 } from '../../shared/constants';
 import type { AppConfig } from '../../shared/types';
 import type { ConfigStore } from '../config/ConfigStore';
-import { resolvePreloadPath, resolveRendererHtmlPath } from './windowUtils';
+import {
+  attachRendererCrashRecovery,
+  invalidateWindowIfVisible,
+  resolveElectronVibrancy,
+  resolvePreloadPath,
+  resolveRendererHtmlPath,
+} from './windowUtils';
+
+const SETTINGS_SOLID_BG = '#171520';
 
 /**
  * 偏好设置窗口控制器（单例）
  */
 export class SettingsWindow {
   private win: BrowserWindow | null = null;
+  private isQuitting = false;
 
   constructor(private readonly configStore: ConfigStore) {}
 
@@ -28,7 +37,9 @@ export class SettingsWindow {
       return this.win;
     }
 
-    const displayName = resolveAppDisplayName(this.configStore.get().customAppName);
+    const config = this.configStore.get();
+    const displayName = resolveAppDisplayName(config.customAppName);
+    const vibrancy = process.platform === 'darwin' ? resolveElectronVibrancy(config.vibrancyMode) : null;
     const win = new BrowserWindow({
       width: DEFAULT_SETTINGS_WINDOW_SIZE.width,
       height: DEFAULT_SETTINGS_WINDOW_SIZE.height,
@@ -37,10 +48,8 @@ export class SettingsWindow {
       title: `${displayName} · 偏好设置`,
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 16, y: 16 },
-      backgroundColor: process.platform === 'darwin' ? '#00000000' : '#171520',
-      ...(process.platform === 'darwin'
-        ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const }
-        : {}),
+      backgroundColor: vibrancy ? '#00000000' : SETTINGS_SOLID_BG,
+      ...(vibrancy ? { vibrancy, visualEffectState: 'active' as const } : {}),
       show: false,
       webPreferences: {
         preload: resolvePreloadPath('appPreload'),
@@ -56,6 +65,8 @@ export class SettingsWindow {
       }
     });
 
+    attachRendererCrashRecovery(win, 'settings', () => this.isQuitting);
+
     win.on('closed', () => {
       this.win = null;
     });
@@ -68,6 +79,13 @@ export class SettingsWindow {
   applyConfig(next: AppConfig, prev: AppConfig): void {
     const win = this.getWindow();
     if (!win) return;
+    if (next.vibrancyMode !== prev.vibrancyMode) {
+      const vibrancy = process.platform === 'darwin' ? resolveElectronVibrancy(next.vibrancyMode) : null;
+      win.setBackgroundColor(vibrancy ? '#00000000' : SETTINGS_SOLID_BG);
+      if (process.platform === 'darwin') {
+        win.setVibrancy(vibrancy);
+      }
+    }
     if (next.customAppName !== prev.customAppName) {
       win.setTitle(`${resolveAppDisplayName(next.customAppName)} · 偏好设置`);
     }
@@ -77,5 +95,13 @@ export class SettingsWindow {
     if (this.win && !this.win.isDestroyed()) {
       this.win.webContents.send(IPC_CHANNELS.CONFIG_UPDATED, config);
     }
+  }
+
+  invalidateIfVisible(): void {
+    invalidateWindowIfVisible(this.win);
+  }
+
+  markQuitting(): void {
+    this.isQuitting = true;
   }
 }
