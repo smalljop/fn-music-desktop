@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #f93d63;
+  --color-brand-hover: #fa637d;
+  --color-brand-soft: #ffdce3;
+  --color-surface: rgba(24, 22, 34, 0.84);
+  --color-surface-elevated: rgba(34, 31, 48, 0.9);
+  --color-glass-border: rgba(255, 255, 255, 0.11);
+  --color-glass-highlight: rgba(255, 255, 255, 0.08);
+  --color-text-primary: rgba(255, 255, 255, 0.94);
+  --color-text-secondary: rgba(255, 255, 255, 0.62);
+  --color-text-muted: rgba(255, 255, 255, 0.42);
+}
+
+@layer base {
+  :root {
+    --color-brand-rgb: 249, 61, 99;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--color-glass-border);
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--color-text-primary);
+    user-select: none;
+  }
+
+  button,
+  input,
+  select,
+  [role="slider"],
+  [role="switch"],
+  [role="tab"] {
+    outline: none;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  [role="slider"]:focus-visible,
+  [role="switch"]:focus-visible {
+    box-shadow: 0 0 0 2px rgba(var(--color-brand-rgb, 249, 61, 99), 0.55);
+  }
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* 细腻 macOS 暗色滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+@keyframes fn-ripple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes fn-eq-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-fn-ripple {
+  animation: fn-ripple 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-fn-ripple-delayed {
+  animation: fn-ripple 2.4s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite;
+}
+
+.animate-fn-eq-bar {
+  animation: fn-eq-pulse 1.05s ease-in-out infinite;
+}

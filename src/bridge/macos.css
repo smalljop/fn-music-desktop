@@ -1,0 +1,26 @@
+/* 飞牛音乐 macOS 可选视觉融合样式（滚动条与回弹优化） */
+
+/* 1. 细腻半透明滚动条 */
+::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-radius: 999px !important;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32) !important;
+}
+
+/* 2. 禁止页面边缘橡皮筋回弹 */
+html,
+body {
+  overscroll-behavior: none !important;
+}

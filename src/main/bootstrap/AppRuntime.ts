@@ -1,0 +1,312 @@
+import { app } from 'electron';
+import type { ShortcutMap } from '../../shared/shortcuts';
+import type { ConfigStore } from '../config/ConfigStore';
+import { registerIpcHandlers } from '../ipc/registerIpc';
+import { OnlineLyricService } from '../lyrics/OnlineLyricService';
+import { probeNasEndpoints } from '../network/NetworkService';
+import { PlaybackStore } from '../state/PlaybackStore';
+import { SleepTimerService } from '../state/SleepTimerService';
+import { DockController } from '../system/DockController';
+import { setupApplicationMenu } from '../system/MenuController';
+import { ShortcutManager } from '../system/ShortcutManager';
+import { TrayController } from '../system/TrayController';
+import { LyricsWindow } from '../windows/LyricsWindow';
+import { MainWindow } from '../windows/MainWindow';
+import { MiniPlayerWindow } from '../windows/MiniPlayerWindow';
+import { SettingsWindow } from '../windows/SettingsWindow';
+import { TrayPopoverWindow } from '../windows/TrayPopoverWindow';
+import {
+  registerCertificateErrorHandler,
+  type SessionController,
+  setupDefaultSession,
+} from './setupSession';
+
+/**
+ * 主进程运行时容器：统一装配 Stores、Services、Windows、System Controllers 与生命周期事件
+ */
+export class AppRuntime {
+  private readonly playbackStore = new PlaybackStore();
+  private readonly onlineLyricService = new OnlineLyricService();
+  private readonly mainWindow: MainWindow;
+  private readonly lyricsWindow: LyricsWindow;
+  private readonly settingsWindow = new SettingsWindow();
+  private readonly sleepTimerService: SleepTimerService;
+  private readonly popoverWindow: TrayPopoverWindow;
+  private readonly miniPlayerWindow: MiniPlayerWindow;
+  private readonly trayController: TrayController;
+  private readonly dockController: DockController;
+  private readonly shortcutManager: ShortcutManager;
+  private sessionController: SessionController | null = null;
+  private lastSentSpectrumActive = false;
+
+  constructor(private readonly configStore: ConfigStore) {
+    const initialConfig = configStore.get();
+    this.mainWindow = new MainWindow(configStore, () => {
+      // 主窗口从隐藏恢复显示时补发一次 overlay 快照，弥补隐藏态跳过的睡眠倒计时广播
+      this.syncBridgeOverlayState(true);
+    });
+    this.lyricsWindow = new LyricsWindow(configStore, () => {
+      this.lyricsWindow.broadcastPlaybackState(this.playbackStore.get(), true);
+    });
+    this.sleepTimerService = new SleepTimerService(() => {
+      this.mainWindow.sendPlayerCommand('pause');
+    });
+
+    this.popoverWindow = new TrayPopoverWindow((visible) => {
+      if (visible) {
+        // 弹窗由隐藏变为可见时立即同步最新播放状态与睡眠定时，弥补隐藏态跳过的广播
+        this.popoverWindow.broadcastPlaybackState(this.playbackStore.get(), true);
+        this.popoverWindow.broadcastSleepTimer(this.sleepTimerService.getState(), true);
+      }
+      this.syncBridgeOverlayState();
+    });
+    this.miniPlayerWindow = new MiniPlayerWindow(configStore, (visible) => {
+      if (visible) {
+        this.miniPlayerWindow.broadcastPlaybackState(this.playbackStore.get(), true);
+        this.miniPlayerWindow.broadcastSleepTimer(this.sleepTimerService.getState(), true);
+      }
+      this.popoverWindow.broadcastMiniPlayerVisibility(visible);
+      this.syncBridgeOverlayState();
+    });
+
+    const toggleDesktopLyrics = () => {
+      this.configStore.update((prev) => ({
+        ...prev,
+        desktopLyricsEnabled: !prev.desktopLyricsEnabled,
+      }));
+    };
+
+    this.trayController = new TrayController(initialConfig, this.playbackStore.get(), {
+      onTrayClick: (bounds) => this.popoverWindow.onTrayClick(bounds),
+      onShowMain: () => {
+        this.popoverWindow.hide();
+        this.mainWindow.showAndFocus();
+      },
+      onOpenSettings: () => {
+        this.popoverWindow.hide();
+        this.settingsWindow.open();
+      },
+      onProbeAndConnect: () => void this.probeAndSwitch(),
+      onPlayerCommand: (cmd) => this.mainWindow.sendPlayerCommand(cmd),
+      onToggleTrayLyric: () => {
+        this.configStore.update((prev) => ({ ...prev, showTrayLyric: !prev.showTrayLyric }));
+      },
+      onToggleDesktopLyrics: toggleDesktopLyrics,
+      onToggleDesktopLyricsLock: () => {
+        this.configStore.update((prev) => ({
+          ...prev,
+          desktopLyricsLocked: !prev.desktopLyricsLocked,
+        }));
+      },
+      onQuit: () => this.quitApp(),
+    });
+
+    this.dockController = new DockController(initialConfig, this.playbackStore.get(), {
+      onPlayerCommand: (cmd) => this.mainWindow.sendPlayerCommand(cmd),
+      onToggleDesktopLyrics: toggleDesktopLyrics,
+      onOpenSettings: () => this.settingsWindow.open(),
+    });
+
+    this.shortcutManager = new ShortcutManager({
+      onPlayerCommand: (cmd) => this.mainWindow.sendPlayerCommand(cmd),
+      onToggleMainWindow: () => this.mainWindow.toggleVisibility(),
+      onToggleDesktopLyrics: toggleDesktopLyrics,
+      onToggleMiniPlayer: () => {
+        this.miniPlayerWindow.toggle();
+      },
+    });
+  }
+
+  start(): void {
+    registerCertificateErrorHandler(this.configStore);
+    this.bindAppLifecycleEvents();
+    void app.whenReady().then(() => this.onAppReady());
+  }
+
+  private async onAppReady(): Promise<void> {
+    this.sessionController = await setupDefaultSession(this.configStore);
+
+    registerIpcHandlers({
+      configStore: this.configStore,
+      playbackStore: this.playbackStore,
+      sleepTimerService: this.sleepTimerService,
+      onlineLyricService: this.onlineLyricService,
+      shortcutManager: this.shortcutManager,
+      mainWindow: this.mainWindow,
+      miniPlayerWindow: this.miniPlayerWindow,
+      settingsWindow: this.settingsWindow,
+      popoverWindow: this.popoverWindow,
+      onClearSessionData: () => this.clearSessionData(),
+      onQuitApp: () => this.quitApp(),
+    });
+
+    setupApplicationMenu({
+      onOpenSettings: () => this.settingsWindow.open(),
+      onProbeAndConnect: () => void this.probeAndSwitch(),
+      onPlayerCommand: (cmd) => this.mainWindow.sendPlayerCommand(cmd),
+      onToggleDesktopLyrics: () => {
+        this.configStore.update((prev) => ({
+          ...prev,
+          desktopLyricsEnabled: !prev.desktopLyricsEnabled,
+        }));
+      },
+      onToggleMiniPlayer: () => {
+        this.miniPlayerWindow.toggle();
+      },
+      onQuit: () => this.quitApp(),
+    });
+
+    this.bindStoreSubscriptions();
+
+    this.mainWindow.create();
+    this.popoverWindow.ensureCreated();
+    this.trayController.init();
+    this.dockController.init();
+
+    const current = this.configStore.get();
+    this.shortcutManager.registerAll(current.shortcuts);
+    this.applyAutostart(current.autostart);
+    if (current.desktopLyricsEnabled) {
+      this.lyricsWindow.applyConfig(current);
+    }
+  }
+
+  private bindStoreSubscriptions(): void {
+    this.configStore.subscribe((nextConfig, prevConfig) => {
+      if (nextConfig.lanUrl !== prevConfig.lanUrl) {
+        void this.sessionController?.updateProxyBypass(nextConfig.lanUrl);
+      }
+
+      this.mainWindow.applyConfig(nextConfig, prevConfig);
+      this.lyricsWindow.applyConfig(nextConfig, prevConfig);
+      this.settingsWindow.broadcastConfig(nextConfig);
+      this.popoverWindow.broadcastConfig(nextConfig);
+      this.miniPlayerWindow.broadcastConfig(nextConfig);
+
+      if (
+        nextConfig.showTrayLyric !== prevConfig.showTrayLyric ||
+        nextConfig.desktopLyricsEnabled !== prevConfig.desktopLyricsEnabled ||
+        nextConfig.desktopLyricsLocked !== prevConfig.desktopLyricsLocked
+      ) {
+        this.trayController.updateConfig(nextConfig);
+        this.dockController.updateConfig(nextConfig);
+        this.syncBridgeOverlayState();
+      }
+
+      if (!areShortcutsEqual(nextConfig.shortcuts, prevConfig.shortcuts)) {
+        this.shortcutManager.registerAll(nextConfig.shortcuts);
+      }
+
+      if (nextConfig.autostart !== prevConfig.autostart) {
+        this.applyAutostart(nextConfig.autostart);
+      }
+    });
+
+    this.playbackStore.subscribe((nextState) => {
+      this.sleepTimerService.onPlaybackState(nextState);
+      this.lyricsWindow.broadcastPlaybackState(nextState);
+      this.popoverWindow.broadcastPlaybackState(nextState);
+      this.miniPlayerWindow.broadcastPlaybackState(nextState);
+      this.trayController.updatePlaybackState(nextState);
+      this.dockController.updatePlaybackState(nextState);
+    });
+
+    this.sleepTimerService.subscribe((timerState) => {
+      this.popoverWindow.broadcastSleepTimer(timerState);
+      this.miniPlayerWindow.broadcastSleepTimer(timerState);
+      this.syncBridgeOverlayState();
+    });
+  }
+
+  private bindAppLifecycleEvents(): void {
+    app.on('second-instance', () => {
+      this.mainWindow.showAndFocus();
+    });
+
+    app.on('before-quit', () => {
+      this.markAllQuitting();
+      this.configStore.flushSync();
+      void this.sessionController?.flushCookies();
+    });
+
+    app.on('will-quit', () => {
+      this.shortcutManager.unregisterAll();
+      this.trayController.destroy();
+    });
+
+    app.on('activate', () => {
+      this.mainWindow.showAndFocus();
+    });
+
+    app.on('window-all-closed', () => {
+      // macOS 后台驻留托盘，不自动退出
+      if (process.platform !== 'darwin') {
+        app.quit();
+      }
+    });
+  }
+
+  private syncBridgeOverlayState(force = false): void {
+    const spectrumActive = this.popoverWindow.isVisible() || this.miniPlayerWindow.isVisible();
+    const spectrumChanged = spectrumActive !== this.lastSentSpectrumActive;
+    // 主窗口隐藏时跳过无谓的睡眠倒计时/徽章广播；但频谱开关状态变化仍须即时送达以驱动托盘/迷你窗频谱
+    if (!force && !this.mainWindow.isVisible() && !spectrumChanged) {
+      return;
+    }
+    this.lastSentSpectrumActive = spectrumActive;
+
+    const cfg = this.configStore.get();
+    this.mainWindow.sendPlayerCommand('syncOverlayState', {
+      desktopLyricsEnabled: cfg.desktopLyricsEnabled,
+      miniPlayerVisible: this.miniPlayerWindow.isVisible(),
+      sleepTimer: this.sleepTimerService.getState(),
+      spectrumActive,
+    });
+  }
+
+  private applyAutostart(enabled: boolean): void {
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      const currentSetting = app.getLoginItemSettings();
+      if (currentSetting.openAtLogin === enabled) return;
+      app.setLoginItemSettings({ openAtLogin: enabled });
+    }
+  }
+
+  private async probeAndSwitch(): Promise<void> {
+    this.mainWindow.showAndFocus();
+    const result = await probeNasEndpoints(this.configStore.get());
+    if (result.selectedUrl) {
+      await this.mainWindow.navigateToMusicUrl(result.selectedUrl);
+    } else {
+      await this.mainWindow.loadLauncher();
+    }
+  }
+
+  private async clearSessionData(): Promise<void> {
+    await this.sessionController?.clearSessionData();
+    this.playbackStore.update({});
+    this.mainWindow.showAndFocus();
+    await this.mainWindow.loadLauncher();
+  }
+
+  private markAllQuitting(): void {
+    this.mainWindow.markQuitting();
+    this.lyricsWindow.markQuitting();
+    this.miniPlayerWindow.markQuitting();
+    this.popoverWindow.markQuitting();
+    this.sleepTimerService.dispose();
+  }
+
+  private quitApp(): void {
+    this.markAllQuitting();
+    app.quit();
+  }
+}
+
+function areShortcutsEqual(a: ShortcutMap, b: ShortcutMap): boolean {
+  const keys = Object.keys(a) as Array<keyof ShortcutMap>;
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}

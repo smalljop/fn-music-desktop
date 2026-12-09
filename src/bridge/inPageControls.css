@@ -1,0 +1,618 @@
+/* 页面内注入的原生风格控制条（支持融合到底部播放条 + 全屏页左侧操作区下方毛玻璃胶囊）、EQ 音效面板与睡眠定时菜单 */
+
+/* 回退模式（全屏播放页等无底部播放条场景）：位于左侧播放操作按钮正下方的极简纯图标毛玻璃胶囊 */
+#fn-music-injected-controls,
+#fn-music-injected-controls[data-fn-mount-mode='fallback'] {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  height: 38px;
+  z-index: 2147483644;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: rgba(24, 24, 34, 0.44);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  opacity: 0.48;
+  transition: opacity 0.22s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  -webkit-app-region: no-drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback']:hover,
+#fn-music-injected-controls[data-fn-mount-mode='fallback']:focus-within,
+#fn-music-injected-controls[data-fn-mount-mode='fallback'].is-popover-open {
+  opacity: 1;
+  background: rgba(24, 22, 34, 0.72);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* 全屏播放页锚定至左侧播放操作按钮正下方：无框原生风格，与主控图标自然形成主次两层 */
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] {
+  gap: 28px;
+  padding: 0;
+  height: 40px;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+  opacity: 1;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true']:hover,
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true']:focus-within,
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'].is-popover-open {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  color: rgba(255, 255, 255, 0.74);
+  background: transparent;
+  box-shadow: none;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn.is-active {
+  background: transparent;
+  box-shadow: none;
+  color: #ffffff;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn.is-active::after {
+  content: '';
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  transform: translateX(-50%);
+  background: var(--fn-theme-primary, #f93d63);
+  box-shadow: 0 0 6px rgba(var(--fn-theme-rgb, 249, 61, 99), 0.75);
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn[data-fn-btn='sleep'].has-badge {
+  width: auto;
+  padding: 0 10px;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='fallback'][data-fn-dock-anchored='true'] .fn-inj-btn[data-fn-btn='sleep'].has-badge::after {
+  display: none;
+}
+
+.fn-inj-divider {
+  display: none;
+}
+
+.fn-inj-label {
+  display: none;
+}
+
+.fn-inj-badge:empty {
+  display: none;
+}
+
+.fn-inj-badge {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.fn-inj-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+  -webkit-app-region: no-drag;
+}
+
+.fn-inj-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.fn-inj-btn[data-fn-btn='sleep'].has-badge {
+  width: auto;
+  padding: 0 9px;
+  gap: 4px;
+}
+
+.fn-inj-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.fn-inj-btn:active {
+  transform: scale(0.94);
+}
+
+.fn-inj-btn.is-active {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.22);
+  color: var(--fn-theme-soft-text, #ffdce3);
+  box-shadow: inset 0 0 0 1px rgba(var(--fn-theme-rgb, 249, 61, 99), 0.45);
+}
+
+/* 播放条融合模式：适度放宽外层 max-w-screen-md 与胶囊宽度，不挤压原生左/中/右三区及音量展开动效 */
+.fn-has-player-controls {
+  max-width: min(980px, calc(100vw - 32px)) !important;
+  width: fit-content !important;
+}
+
+/* 确保右上角原生胶囊的父级采用横向居中并排，避免「桌面端」特色胶囊换行 */
+.fn-has-top-settings {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+}
+
+/* 右上角原生「设置 + 头像」胶囊左侧并排的纯圆形「显示器+小齿轮」毛玻璃按钮 */
+#fn-music-top-settings-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin-right: 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 14px rgba(0, 0, 0, 0.18);
+  color: rgba(255, 255, 255, 0.86);
+  cursor: pointer;
+  flex-shrink: 0;
+  overflow: visible;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.1s ease;
+  -webkit-app-region: no-drag;
+}
+
+#fn-music-top-settings-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+#fn-music-top-settings-btn .fn-top-desktop-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: transparent;
+  pointer-events: none;
+  transition: background 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  opacity: 0;
+}
+
+#fn-music-top-settings-btn.has-active-feature .fn-top-desktop-dot {
+  opacity: 1;
+  background: var(--fn-theme-primary, #f93d63);
+  box-shadow: 0 0 7px rgba(var(--fn-theme-rgb, 249, 61, 99), 0.9);
+}
+
+#fn-music-top-settings-btn .fn-top-desktop-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translate(-50%, -4px);
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 18, 30, 0.92);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.92);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+#fn-music-top-settings-btn .fn-top-desktop-tooltip kbd {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.72);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  font-size: 10px;
+}
+
+#fn-music-top-settings-btn:hover .fn-top-desktop-tooltip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#fn-music-top-settings-btn:hover {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.18);
+  border-color: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.48);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px rgba(var(--fn-theme-rgb, 249, 61, 99), 0.22);
+}
+
+#fn-music-top-settings-btn:active {
+  transform: scale(0.93);
+}
+
+.music-player-glass.fn-has-injected-controls {
+  width: fit-content !important;
+  max-width: 100% !important;
+}
+
+/* 主模式：直接融合注入在底部播放条右侧 */
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] {
+  position: static;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  right: auto;
+  transform: none;
+  z-index: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  height: 40px;
+  padding: 0;
+  margin-left: 2px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  opacity: 1;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-divider {
+  display: inline-block;
+  width: 1px;
+  height: 18px;
+  margin: 0 6px 0 2px;
+  background: var(--semi-color-border, rgba(255, 255, 255, 0.16));
+  flex-shrink: 0;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--liquid-glass-icon-color, var(--semi-color-text-1, rgba(255, 255, 255, 0.8)));
+  justify-content: center;
+  gap: 0;
+  box-shadow: none;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-btn:hover {
+  background: var(--semi-color-nav-hover, rgba(255, 255, 255, 0.1));
+  color: var(--semi-color-text-0, #ffffff);
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-btn.is-active {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.2);
+  color: var(--fn-theme-primary, #f93d63);
+  box-shadow: inset 0 0 0 1px rgba(var(--fn-theme-rgb, 249, 61, 99), 0.42);
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-label {
+  display: none;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-btn[data-fn-btn='sleep'].has-badge {
+  width: auto;
+  padding: 0 10px;
+  gap: 4px;
+}
+
+#fn-music-injected-controls[data-fn-mount-mode='player-bar'] .fn-inj-badge {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* 睡眠定时弹出菜单 */
+#fn-music-sleep-menu {
+  position: fixed;
+  bottom: 72px;
+  right: 24px;
+  z-index: 2147483645;
+  width: 186px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(24, 22, 34, 0.86);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  -webkit-app-region: no-drag;
+}
+
+#fn-music-sleep-menu.is-open {
+  display: flex;
+}
+
+.fn-sleep-opt {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: background 0.12s ease;
+}
+
+.fn-sleep-opt:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.fn-sleep-opt.is-active {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.25);
+  color: var(--fn-theme-soft-text, #ffdce3);
+}
+
+/* 专业毛玻璃 10 段音效中心浮层 */
+#fn-music-eq-panel {
+  position: fixed;
+  bottom: 72px;
+  right: 24px;
+  z-index: 2147483645;
+  width: 472px;
+  max-width: calc(100vw - 36px);
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(22, 20, 32, 0.86);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #f5f3fa;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+  -webkit-app-region: no-drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#fn-music-eq-panel.is-open {
+  display: flex;
+}
+
+.fn-eq-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fn-eq-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fn-eq-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.fn-eq-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fn-eq-pill-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.88);
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.fn-eq-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.fn-eq-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.fn-eq-preset-btn {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.fn-eq-preset-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.fn-eq-preset-btn.is-active {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.28);
+  border-color: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.58);
+  color: var(--fn-theme-soft-text, #ffdce3);
+}
+
+.fn-eq-bands {
+  display: grid;
+  /* 使用 minmax(0, 1fr) 防止旋转前 width:84px 的 range 滑块将 10 列撑爆溢出面板 */
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  padding: 10px 6px 6px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.fn-eq-band {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.fn-eq-db {
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.64);
+  min-height: 13px;
+}
+
+.fn-eq-slider-wrap {
+  position: relative;
+  width: 24px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fn-eq-slider {
+  position: absolute;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 84px;
+  height: 4px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  transform: rotate(-90deg);
+  outline: none;
+  cursor: pointer;
+}
+
+.fn-eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--fn-theme-primary, #f93d63);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.fn-eq-freq {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.fn-eq-extras {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.fn-eq-extra-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.fn-eq-extra-row input[type='range'] {
+  width: 90px;
+  accent-color: var(--fn-theme-primary, #f93d63);
+}
+
+.fn-eq-extra-row input[type='checkbox'] {
+  accent-color: var(--fn-theme-primary, #f93d63);
+  cursor: pointer;
+}
+
+#fn-music-eq-panel.is-disabled .fn-eq-bands,
+#fn-music-eq-panel.is-disabled .fn-eq-presets,
+#fn-music-eq-panel.is-disabled .fn-eq-extras {
+  opacity: 0.48;
+}

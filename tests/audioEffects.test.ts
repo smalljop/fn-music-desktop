@@ -1,0 +1,299 @@
+import { describe, expect, it, vi } from 'vitest';
+import { AudioEffectsEngine } from '../src/bridge/audioEngine';
+import { SpectrumReporter } from '../src/bridge/spectrumAnalyzer';
+import {
+  EQ_BAND_FREQUENCIES,
+  EQ_MAX_GAIN_DB,
+  EQ_MIN_GAIN_DB,
+  EQ_PRESETS,
+  clampEqGain,
+  createDefaultAudioEffectsConfig,
+  getPresetBands,
+  sanitizeAudioEffectsConfig,
+} from '../src/shared/audioEffects';
+import { SPECTRUM_BAR_COUNT } from '../src/shared/constants';
+
+function createMockParam(initial = 0) {
+  return {
+    value: initial,
+    setTargetAtTime: vi.fn(function (this: { value: number }, v: number) {
+      this.value = v;
+    }),
+    setValueAtTime: vi.fn(function (this: { value: number }, v: number) {
+      this.value = v;
+    }),
+    linearRampToValueAtTime: vi.fn(function (this: { value: number }, v: number) {
+      this.value = v;
+    }),
+    cancelScheduledValues: vi.fn(),
+  };
+}
+
+function createMockAudioContext(options: { silent?: boolean; state?: AudioContextState } = {}) {
+  const createdFilters: Array<{ type: string; frequency: ReturnType<typeof createMockParam>; Q: ReturnType<typeof createMockParam>; gain: ReturnType<typeof createMockParam>; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+  const createdGains: Array<{ gain: ReturnType<typeof createMockParam>; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+  const compressor = {
+    threshold: createMockParam(0),
+    knee: createMockParam(0),
+    ratio: createMockParam(1),
+    attack: createMockParam(0.005),
+    release: createMockParam(0.2),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+  };
+  const analyser = {
+    fftSize: 256,
+    smoothingTimeConstant: 0.78,
+    frequencyBinCount: 128,
+    getByteFrequencyData: vi.fn((arr: Uint8Array) => {
+      for (let i = 0; i < arr.length; i++) {
+        arr[i] = options.silent ? 0 : Math.min(255, i * 3);
+      }
+    }),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+  };
+  const resume = vi.fn(async () => {
+    ctx.state = 'running';
+  });
+  const ctx = {
+    state: options.state ?? ('running' as AudioContextState),
+    currentTime: 10,
+    destination: { kind: 'destination' },
+    resume,
+    createGain: vi.fn(() => {
+      const node = { gain: createMockParam(1), connect: vi.fn(), disconnect: vi.fn() };
+      createdGains.push(node);
+      return node;
+    }),
+    createBiquadFilter: vi.fn(() => {
+      const node = {
+        type: 'peaking',
+        frequency: createMockParam(1000),
+        Q: createMockParam(1),
+        gain: createMockParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      };
+      createdFilters.push(node);
+      return node;
+    }),
+    createChannelSplitter: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
+    createChannelMerger: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
+    createDynamicsCompressor: vi.fn(() => compressor),
+    createAnalyser: vi.fn(() => analyser),
+  };
+
+  return { ctx: ctx as unknown as AudioContext, createdFilters, createdGains, compressor, analyser, resume };
+}
+
+describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
+  it('内置 10 个预设且全部包含 10 段合法频响增益', () => {
+    expect(EQ_BAND_FREQUENCIES).toHaveLength(10);
+    expect(EQ_PRESETS).toHaveLength(10);
+    for (const preset of EQ_PRESETS) {
+      expect(preset.bands).toHaveLength(10);
+      for (const db of preset.bands) {
+        expect(db).toBeGreaterThanOrEqual(EQ_MIN_GAIN_DB);
+        expect(db).toBeLessThanOrEqual(EQ_MAX_GAIN_DB);
+      }
+    }
+  });
+
+  it('规范化非法音效配置并截断越界 dB 与百分比', () => {
+    expect(clampEqGain(99)).toBe(EQ_MAX_GAIN_DB);
+    expect(clampEqGain(-99)).toBe(EQ_MIN_GAIN_DB);
+    expect(clampEqGain(Number.NaN)).toBe(0);
+
+    const sanitized = sanitizeAudioEffectsConfig({
+      enabled: true,
+      preset: 'unknown-preset' as never,
+      bands: [20, -25, 3.33],
+      loudnessNormalization: true,
+      vocalEnhancement: 180,
+      stereoWidth: -10,
+      smoothFade: false,
+    });
+
+    expect(sanitized.preset).toBe('flat');
+    expect(sanitized.bands).toHaveLength(10);
+    expect(sanitized.bands[0]).toBe(12);
+    expect(sanitized.bands[1]).toBe(-12);
+    expect(sanitized.bands[2]).toBe(3.3);
+    expect(sanitized.bands[9]).toBe(0);
+    expect(sanitized.vocalEnhancement).toBe(100);
+    expect(sanitized.stereoWidth).toBe(0);
+    expect(sanitized.smoothFade).toBe(false);
+  });
+
+  it('音效关闭态直通零 DSP 节点，开启后按需懒创建 10 段 EQ/人声/响度并采样频谱', () => {
+    const engine = new AudioEffectsEngine(createDefaultAudioEffectsConfig());
+    const { ctx, createdFilters, createdGains, compressor } = createMockAudioContext();
+
+    engine.registerContext(ctx);
+    expect(engine.getActiveChainCount()).toBe(1);
+    // 默认关闭态走极简直通链：仅创建 inputGain + fadeGain，不创建任何 EQ/vocal Filter
+    expect(createdFilters).toHaveLength(0);
+    expect(createdGains).toHaveLength(2);
+
+    // 启用重低音预设 + 人声增强 + 响度均衡后按需懒创建 11 个 Filter 并串联
+    engine.applyConfig({
+      enabled: true,
+      preset: 'bass',
+      bands: getPresetBands('bass'),
+      loudnessNormalization: true,
+      vocalEnhancement: 50,
+      stereoWidth: 80,
+      smoothFade: true,
+    });
+
+    expect(createdFilters).toHaveLength(11);
+    expect(createdFilters[0].type).toBe('lowshelf');
+    expect(createdFilters[9].type).toBe('highshelf');
+    expect(createdFilters[0].gain.value).toBe(6);
+    expect(createdFilters[1].gain.value).toBe(5);
+    expect(createdFilters[10].gain.value).toBeCloseTo(3.5, 1);
+    expect(compressor.threshold.value).toBe(-18);
+    expect(compressor.ratio.value).toBe(4);
+
+    // 关闭总开关后断开 DSP 子链，inputGain 重新直连 fadeGain
+    const [inputGain, fadeGain] = createdGains;
+    inputGain.connect.mockClear();
+    inputGain.disconnect.mockClear();
+    engine.applyConfig({ ...engine.getConfig(), enabled: false });
+    expect(inputGain.disconnect).toHaveBeenCalledTimes(1);
+    expect(inputGain.connect).toHaveBeenCalledWith(fadeGain);
+
+    // 采样归一化频谱（0..1）
+    const bars = engine.sampleSpectrum();
+    expect(bars).toHaveLength(SPECTRUM_BAR_COUNT);
+    expect(bars.every((v) => v >= 0 && v <= 1)).toBe(true);
+    expect(bars.some((v) => v > 0)).toBe(true);
+  });
+
+  it('支持平滑淡出后执行暂停动作，关闭淡入淡出时立即执行', () => {
+    vi.useFakeTimers();
+    try {
+      const engine = new AudioEffectsEngine({ smoothFade: true });
+      const { ctx } = createMockAudioContext();
+      engine.registerContext(ctx);
+
+      const onPause = vi.fn();
+      engine.fadeOutAndRun(onPause);
+      expect(onPause).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(180);
+      expect(onPause).toHaveBeenCalledTimes(1);
+
+      engine.applyConfig({ ...engine.getConfig(), smoothFade: false });
+      const onImmediatePause = vi.fn();
+      engine.fadeOutAndRun(onImmediatePause);
+      expect(onImmediatePause).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('立体声场 Mid/Side 矩阵无节点泄漏、首帧零串扰且满足恒定响度', () => {
+    const engine = new AudioEffectsEngine({ ...createDefaultAudioEffectsConfig(), enabled: true });
+    const { ctx, createdGains } = createMockAudioContext();
+
+    engine.registerContext(ctx);
+    // 1 个 inputGain + 1 个 fadeGain + 4 个立体声矩阵 Gain = 6 个 GainNode
+    expect(createdGains).toHaveLength(6);
+    const [, , leftDirect, rightDirect, leftToRight, rightToLeft] = createdGains;
+    expect(leftDirect.gain.value).toBe(1);
+    expect(rightDirect.gain.value).toBe(1);
+    expect(leftToRight.gain.value).toBe(0);
+    expect(rightToLeft.gain.value).toBe(0);
+
+    // stereoWidth=0 -> 纯单声道（0.5L + 0.5R，总增益恒为 1.0）
+    engine.applyConfig({ ...engine.getConfig(), enabled: true, stereoWidth: 0 });
+    expect(leftDirect.gain.value).toBeCloseTo(0.5, 4);
+    expect(rightDirect.gain.value).toBeCloseTo(0.5, 4);
+    expect(leftToRight.gain.value).toBeCloseTo(0.5, 4);
+    expect(rightToLeft.gain.value).toBeCloseTo(0.5, 4);
+
+    // stereoWidth=100 -> 宽声场（1.3L - 0.3R）
+    engine.applyConfig({ ...engine.getConfig(), enabled: true, stereoWidth: 100 });
+    expect(leftDirect.gain.value).toBeCloseTo(1.3, 4);
+    expect(leftToRight.gain.value).toBeCloseTo(-0.3, 4);
+  });
+
+  it('淡出期间立刻调用 fadeIn 会取消挂起的暂停回调并唤醒 suspended 上下文', () => {
+    vi.useFakeTimers();
+    try {
+      const engine = new AudioEffectsEngine({ smoothFade: true });
+      const { ctx, resume } = createMockAudioContext({ state: 'suspended' });
+      engine.registerContext(ctx);
+
+      const onPause = vi.fn();
+      engine.fadeOutAndRun(onPause);
+      vi.advanceTimersByTime(60);
+      engine.fadeIn();
+      expect(resume).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(200);
+      expect(onPause).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('多 AudioContext 共存时静音上下文不会遮蔽活跃音频流的频谱采样', () => {
+    const engine = new AudioEffectsEngine(createDefaultAudioEffectsConfig());
+    const silent = createMockAudioContext({ silent: true });
+    const active = createMockAudioContext({ silent: false });
+
+    engine.registerContext(silent.ctx);
+    engine.registerContext(active.ctx);
+
+    const bars = engine.sampleSpectrum();
+    expect(bars).toHaveLength(SPECTRUM_BAR_COUNT);
+    expect(bars.some((v) => v > 0)).toBe(true);
+  });
+
+  it('SpectrumReporter 按需启停定时器且暂停归零时不空跑 FFT 采样', () => {
+    vi.useFakeTimers();
+    try {
+      let playing = true;
+      const sample = vi.fn(() => new Array<number>(SPECTRUM_BAR_COUNT).fill(0.5));
+      const report = vi.fn();
+      const reporter = new SpectrumReporter({
+        initialActive: false,
+        isPlaying: () => playing,
+        sample,
+        report,
+        intervalMs: 50,
+      });
+
+      // 未激活时调用 start 不应启动任何定时器
+      reporter.start();
+      vi.advanceTimersByTime(200);
+      expect(sample).not.toHaveBeenCalled();
+      expect(report).not.toHaveBeenCalled();
+
+      // 激活后正常按间隔采样上报
+      reporter.setActive(true);
+      vi.advanceTimersByTime(55);
+      expect(sample).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledTimes(1);
+
+      // 暂停后仅补发一次全零帧且不再调用 sample()
+      playing = false;
+      vi.advanceTimersByTime(150);
+      expect(sample).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledTimes(2);
+      expect(report.mock.calls[1][0].every((v: number) => v === 0)).toBe(true);
+
+      // 关闭激活后彻底停表，即便恢复播放也不再唤醒采样
+      playing = true;
+      reporter.setActive(false);
+      vi.advanceTimersByTime(200);
+      expect(sample).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

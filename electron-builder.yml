@@ -1,0 +1,35 @@
+appId: com.fnmusic.desktop
+productName: 飞牛音乐
+copyright: Copyright © 2026 FnOS Music Desktop
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**/*
+  - resources/icon.png
+  - resources/tray-icon.png
+  - package.json
+asar: true
+afterPack: scripts/after-pack.mjs
+electronDist: node_modules/electron/dist
+asarUnpack:
+  - resources/**/*
+mac:
+  category: public.app-category.music
+  icon: resources/icon.icns
+  target:
+    - target: dir
+      arch:
+        - arm64
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    CFBundleDisplayName: 飞牛音乐
+    CFBundleName: 飞牛音乐
+    LSApplicationCategoryType: public.app-category.music
+    NSAppTransportSecurity:
+      NSAllowsArbitraryLoads: true
+      NSAllowsLocalNetworking: true
+    NSLocalNetworkUsageDescription: 飞牛音乐需要访问本地网络以探测并连接你的局域网 NAS 服务。
+    NSMicrophoneUsageDescription: 飞牛音乐需要枚举系统音频输出设备以支持音频输出切换。

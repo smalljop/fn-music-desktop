@@ -1,0 +1,109 @@
+import { ipcRenderer } from 'electron';
+import { IPC_CHANNELS } from '../shared/constants';
+import type { ShortcutRegistrationStatus } from '../shared/shortcuts';
+import type {
+  AppConfig,
+  AudioEffectsConfig,
+  AudioOutputDevice,
+  FnMusicAppApi,
+  PlaybackState,
+  PlayerCommand,
+  ProbeResult,
+  SleepTimerCommand,
+  SleepTimerState,
+} from '../shared/types';
+
+/**
+ * 创建本地渲染页面（启动页 / 桌面歌词 / 偏好设置 / 托盘弹窗 / 迷你播放器）共享的预加载 API
+ */
+export function createAppApi(): FnMusicAppApi {
+  return {
+    getConfig: () => ipcRenderer.invoke(IPC_CHANNELS.CONFIG_GET) as Promise<AppConfig>,
+
+    saveConfig: (config: Partial<AppConfig>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CONFIG_SAVE, config) as Promise<AppConfig>,
+
+    getShortcutStatus: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.SHORTCUTS_GET_STATUS) as Promise<ShortcutRegistrationStatus>,
+
+    probeAndConnect: (autoNavigate = true) =>
+      ipcRenderer.invoke(IPC_CHANNELS.NETWORK_PROBE_AND_CONNECT, autoNavigate) as Promise<ProbeResult>,
+
+    navigateToUrl: (url: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.NETWORK_NAVIGATE, url) as Promise<void>,
+
+    clearSessionData: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.SESSION_CLEAR_DATA) as Promise<void>,
+
+    showMainWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SHOW_MAIN) as Promise<void>,
+
+    openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_OPEN_SETTINGS) as Promise<void>,
+
+    quitApp: () => ipcRenderer.invoke(IPC_CHANNELS.APP_QUIT) as Promise<void>,
+
+    getPlaybackState: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.PLAYBACK_GET_STATE) as Promise<PlaybackState>,
+
+    dispatchPlayerCommand: (command: PlayerCommand, value?: unknown) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PLAYBACK_COMMAND, { command, value }) as Promise<void>,
+
+    setDesktopLyricsVisible: (visible: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LYRICS_SET_VISIBLE, visible) as Promise<void>,
+
+    listAudioOutputDevices: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUDIO_LIST_DEVICES) as Promise<AudioOutputDevice[]>,
+
+    setAudioOutputDevice: (deviceId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUDIO_SET_OUTPUT_DEVICE, deviceId) as Promise<void>,
+
+    setAudioEffects: (effects: AudioEffectsConfig) =>
+      ipcRenderer.invoke(IPC_CHANNELS.AUDIO_SET_EFFECTS, effects) as Promise<AudioEffectsConfig>,
+
+    getSleepTimer: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.SLEEP_TIMER_GET) as Promise<SleepTimerState>,
+
+    setSleepTimer: (cmd: SleepTimerCommand) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SLEEP_TIMER_SET, cmd) as Promise<SleepTimerState>,
+
+    toggleMiniPlayer: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MINI_PLAYER_TOGGLE) as Promise<boolean>,
+
+    setMiniPlayerVisible: (visible: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MINI_PLAYER_SET_VISIBLE, visible) as Promise<boolean>,
+
+    getMiniPlayerVisible: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MINI_PLAYER_GET_VISIBLE) as Promise<boolean>,
+
+    onPlaybackStateChanged(listener: (state: PlaybackState) => void): () => void {
+      const wrapped = (_event: Electron.IpcRendererEvent, state: PlaybackState) => listener(state);
+      ipcRenderer.on(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, wrapped);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.PLAYBACK_STATE_CHANGED, wrapped);
+    },
+
+    onConfigUpdated(listener: (config: AppConfig) => void): () => void {
+      const wrapped = (_event: Electron.IpcRendererEvent, config: AppConfig) => listener(config);
+      ipcRenderer.on(IPC_CHANNELS.CONFIG_UPDATED, wrapped);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.CONFIG_UPDATED, wrapped);
+    },
+
+    onSleepTimerUpdated(listener: (state: SleepTimerState) => void): () => void {
+      const wrapped = (_event: Electron.IpcRendererEvent, state: SleepTimerState) => listener(state);
+      ipcRenderer.on(IPC_CHANNELS.SLEEP_TIMER_UPDATED, wrapped);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.SLEEP_TIMER_UPDATED, wrapped);
+    },
+
+    onSpectrumUpdated(listener: (bars: number[]) => void): () => void {
+      const wrapped = (_event: Electron.IpcRendererEvent, bars: number[]) => listener(bars);
+      ipcRenderer.on(IPC_CHANNELS.AUDIO_SPECTRUM_UPDATED, wrapped);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.AUDIO_SPECTRUM_UPDATED, wrapped);
+    },
+
+    onMiniPlayerVisibilityChanged(listener: (visible: boolean) => void): () => void {
+      const wrapped = (_event: Electron.IpcRendererEvent, visible: boolean) =>
+        listener(Boolean(visible));
+      ipcRenderer.on(IPC_CHANNELS.MINI_PLAYER_VISIBILITY_CHANGED, wrapped);
+      return () =>
+        ipcRenderer.removeListener(IPC_CHANNELS.MINI_PLAYER_VISIBILITY_CHANGED, wrapped);
+    },
+  };
+}

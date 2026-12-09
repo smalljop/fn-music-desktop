@@ -1,0 +1,409 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  computeFullscreenControlsDockPosition,
+  computePopoverPosition,
+} from '../src/bridge/domGeometry';
+import { DomInjector } from '../src/bridge/domInjector';
+
+interface FakeNode {
+  tagName: string;
+  id: string;
+  className: string;
+  textContent: string;
+  attrs: Record<string, string>;
+  children: FakeNode[];
+  parentElement: FakeNode | null;
+  parentNode: FakeNode | null;
+  readonly isConnected: boolean;
+  readonly firstChild: FakeNode | null;
+  readonly firstElementChild: FakeNode | null;
+  readonly lastElementChild: FakeNode | null;
+  readonly nextSibling: FakeNode | null;
+  readonly nextElementSibling: FakeNode | null;
+  appendChild: (child: FakeNode) => FakeNode;
+  insertBefore: (child: FakeNode, ref: FakeNode | null) => FakeNode;
+  removeChild: (child: FakeNode) => FakeNode;
+  remove: () => void;
+  setAttribute: (name: string, value: string) => void;
+  getAttribute: (name: string) => string | null;
+}
+
+function createFakeNode(tagName: string, className = ''): FakeNode {
+  const node: FakeNode = {
+    tagName: tagName.toUpperCase(),
+    id: '',
+    className,
+    textContent: '',
+    attrs: {},
+    children: [],
+    parentElement: null,
+    parentNode: null,
+    get isConnected() {
+      let cur: FakeNode | null = this;
+      while (cur) {
+        if (cur.tagName === 'HTML') return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    },
+    get firstChild() {
+      return this.children[0] ?? null;
+    },
+    get firstElementChild() {
+      return this.children[0] ?? null;
+    },
+    get lastElementChild() {
+      return this.children[this.children.length - 1] ?? null;
+    },
+    get nextSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.children.indexOf(this);
+      return idx >= 0 ? (this.parentElement.children[idx + 1] ?? null) : null;
+    },
+    get nextElementSibling() {
+      return this.nextSibling;
+    },
+    appendChild(child: FakeNode) {
+      if (child.parentElement) {
+        child.parentElement.removeChild(child);
+      }
+      child.parentElement = this;
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    insertBefore(child: FakeNode, ref: FakeNode | null) {
+      if (child.parentElement) {
+        child.parentElement.removeChild(child);
+      }
+      child.parentElement = this;
+      child.parentNode = this;
+      if (!ref) {
+        this.children.push(child);
+        return child;
+      }
+      const idx = this.children.indexOf(ref);
+      if (idx === -1) {
+        this.children.push(child);
+      } else {
+        this.children.splice(idx, 0, child);
+      }
+      return child;
+    },
+    removeChild(child: FakeNode) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentElement = null;
+        child.parentNode = null;
+      }
+      return child;
+    },
+    remove() {
+      if (this.parentElement) {
+        this.parentElement.removeChild(this);
+      }
+    },
+    setAttribute(name: string, value: string) {
+      this.attrs[name] = value;
+    },
+    getAttribute(name: string) {
+      return this.attrs[name] ?? null;
+    },
+  };
+  return node;
+}
+
+function findNodeById(root: FakeNode, id: string): FakeNode | null {
+  if (root.id === id) return root;
+  for (const child of root.children) {
+    const found = findNodeById(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function findNodeByClass(root: FakeNode, className: string): FakeNode | null {
+  if (root.className.split(/\s+/).includes(className)) return root;
+  for (const child of root.children) {
+    const found = findNodeByClass(child, className);
+    if (found) return found;
+  }
+  return null;
+}
+
+function installFakeDom() {
+  const html = createFakeNode('html');
+  const head = createFakeNode('head');
+  const body = createFakeNode('body');
+  html.appendChild(head);
+  html.appendChild(body);
+
+  const fakeDoc = {
+    readyState: 'complete',
+    documentElement: html,
+    head,
+    body,
+    createElement: (tag: string) => createFakeNode(tag),
+    getElementById: (id: string) => findNodeById(html, id),
+    querySelector: (selector: string) => {
+      if (selector.startsWith('.')) {
+        return findNodeByClass(html, selector.slice(1));
+      }
+      if (selector.startsWith('#')) {
+        return findNodeById(html, selector.slice(1));
+      }
+      return null;
+    },
+  };
+
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: fakeDoc,
+  });
+
+  return { html, head, body, fakeDoc };
+}
+
+describe('DomInjector 通用 DOM 注入工具类', () => {
+  const originalDocument = globalThis.document;
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: originalDocument,
+    });
+  });
+
+  it('支持样式保活以及从 fallback 无损迁移到播放条容器，并在宿主重建后自动重新注入', () => {
+    const { head, body } = installFakeDom();
+    const createSpy = vi.fn(() => createFakeNode('div') as unknown as HTMLElement);
+    const onMountSpy = vi.fn();
+
+    const injector = new DomInjector({ observeDebounceMs: 0 });
+    injector
+      .registerStyle('test-style', '.demo { color: red; }')
+      .registerSlot({
+        id: 'test-controls',
+        create: createSpy,
+        targets: [
+          { mode: 'player-bar', resolve: '.music-player-glass', position: 'append' },
+          { mode: 'fallback', resolve: () => document.body, position: 'append' },
+        ],
+        onMount: onMountSpy,
+      });
+
+    // 1. 初始无播放条：样式写入 head，控件挂载至 fallback (body)
+    injector.start();
+    expect(head.children).toHaveLength(1);
+    expect(head.children[0].id).toBe('test-style');
+    expect(injector.getMode('test-controls')).toBe('fallback');
+    expect(body.lastElementChild?.id).toBe('test-controls');
+    expect((body.lastElementChild as FakeNode).getAttribute('data-fn-mount-mode')).toBe('fallback');
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(onMountSpy).toHaveBeenCalledTimes(1);
+
+    // 2. 幂等校验：状态未变时再次 sync 不重复触发 onMount
+    injector.sync();
+    expect(onMountSpy).toHaveBeenCalledTimes(1);
+
+    // 3. 播放条出现：同一节点无损迁移到 .music-player-glass，不重复调用 create
+    const firstBar = createFakeNode('div', 'music-player-glass');
+    body.appendChild(firstBar);
+    injector.sync();
+
+    expect(injector.getMode('test-controls')).toBe('player-bar');
+    expect(firstBar.lastElementChild?.id).toBe('test-controls');
+    expect((firstBar.lastElementChild as FakeNode).getAttribute('data-fn-mount-mode')).toBe('player-bar');
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(onMountSpy).toHaveBeenCalledTimes(2);
+
+    // 4. 模拟进入全屏：播放条被卸载，自动回退至 body
+    firstBar.remove();
+    injector.sync();
+    expect(injector.getMode('test-controls')).toBe('fallback');
+    expect(body.lastElementChild?.id).toBe('test-controls');
+
+    // 5. 模拟退出全屏：新的播放条重建，且样式若被误删也能自动补回
+    head.children[0].remove();
+    const rebuiltBar = createFakeNode('div', 'music-player-glass');
+    body.appendChild(rebuiltBar);
+    injector.sync();
+
+    expect(head.children).toHaveLength(1);
+    expect(injector.getMode('test-controls')).toBe('player-bar');
+    expect(rebuiltBar.lastElementChild?.id).toBe('test-controls');
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    injector.stop();
+  });
+
+  it('同父容器注册多个 append 槽位时保持幂等，不会互相争抢末尾导致反复重插打断点击', () => {
+    const { body } = installFakeDom();
+    const mountA = vi.fn();
+    const mountB = vi.fn();
+
+    const injector = new DomInjector({ observeDebounceMs: 0 });
+    injector
+      .registerSlot({
+        id: 'slot-sleep',
+        create: () => createFakeNode('div') as unknown as HTMLElement,
+        targets: [{ mode: 'body', resolve: () => document.body, position: 'append' }],
+        onMount: mountA,
+      })
+      .registerSlot({
+        id: 'slot-eq',
+        create: () => createFakeNode('div') as unknown as HTMLElement,
+        targets: [{ mode: 'body', resolve: () => document.body, position: 'append' }],
+        onMount: mountB,
+      });
+
+    injector.start();
+    expect(mountA).toHaveBeenCalledTimes(1);
+    expect(mountB).toHaveBeenCalledTimes(1);
+
+    // 多次重复同步以及宿主在 body 末尾新增节点，都不应触发已挂载槽位重新 appendChild
+    body.appendChild(createFakeNode('div', 'host-portal'));
+    injector.sync();
+    injector.sync();
+    expect(mountA).toHaveBeenCalledTimes(1);
+    expect(mountB).toHaveBeenCalledTimes(1);
+
+    injector.stop();
+  });
+
+  it('已挂载在最高优先级且仍连通的锚点时 sync 直接短路，跳过重复 resolver 查询', () => {
+    const { body } = installFakeDom();
+    const resolvePrimary = vi.fn(() => body as unknown as HTMLElement);
+
+    const injector = new DomInjector({ observeDebounceMs: 0 });
+    injector.registerSlot({
+      id: 'slot-primary-fastpath',
+      create: () => createFakeNode('div') as unknown as HTMLElement,
+      targets: [{ mode: 'body', resolve: resolvePrimary, position: 'append' }],
+    });
+
+    injector.start();
+    expect(resolvePrimary).toHaveBeenCalledTimes(1);
+
+    // 连续多次 sync 均应命中短路，不再调用 resolver
+    injector.sync();
+    injector.sync();
+    injector.sync();
+    expect(resolvePrimary).toHaveBeenCalledTimes(1);
+
+    injector.stop();
+  });
+
+  it('computePopoverPosition 支持播放条上方弹出、回退模式下方弹出与视口边界防溢出', () => {
+    // 播放条位于底部时优先向上弹出，且右侧不溢出视口
+    const abovePos = computePopoverPosition({
+      anchorRect: { left: 1020, right: 1056, top: 730, bottom: 766, width: 36, height: 36 },
+      panelWidth: 472,
+      panelHeight: 280,
+      viewportWidth: 1120,
+      viewportHeight: 800,
+      preferredPlacement: 'top',
+      gap: 12,
+    });
+    expect(abovePos.placement).toBe('top');
+    expect(abovePos.top).toBe(730 - 12 - 280);
+    expect(abovePos.left).toBe(1120 - 472 - 14);
+
+    // 顶栏按钮下方弹出
+    const belowPos = computePopoverPosition({
+      anchorRect: { left: 960, right: 1010, top: 8, bottom: 30, width: 50, height: 22 },
+      panelWidth: 186,
+      panelHeight: 160,
+      viewportWidth: 1120,
+      viewportHeight: 800,
+      preferredPlacement: 'bottom',
+      gap: 12,
+    });
+    expect(belowPos.placement).toBe('bottom');
+    expect(belowPos.top).toBe(30 + 12);
+    expect(belowPos.left).toBe(960 + 25 - 93);
+  });
+
+  it('computeFullscreenControlsDockPosition 支持水平居中对齐到左侧播放操作按钮正下方与左下角安全回退', () => {
+    // 命中左侧播放控制按钮行：胶囊水平居中对齐至操作行中心，位于操作行下方 24px
+    const anchored = computeFullscreenControlsDockPosition({
+      anchorRect: { left: 170, right: 530, top: 656, bottom: 702, width: 360, height: 46 },
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      barWidth: 244,
+    });
+    expect(anchored).toEqual({
+      left: 350,
+      top: 726,
+      bottom: null,
+      height: 40,
+      centered: true,
+      anchored: true,
+    });
+
+    // 窗口较矮导致下方空间紧张时，垂直位置自动钳位在视口底边安全边距内
+    const clamped = computeFullscreenControlsDockPosition({
+      anchorRect: { left: 20, right: 80, top: 530, bottom: 572, width: 60, height: 42 },
+      viewportWidth: 1000,
+      viewportHeight: 620,
+      barWidth: 244,
+    });
+    expect(clamped).toEqual({
+      left: 14 + 122,
+      top: 620 - 40 - 10,
+      bottom: null,
+      height: 40,
+      centered: true,
+      anchored: true,
+    });
+
+    // 未检测到播放操作按钮行时回退到左下角默认安全边距
+    const fallback = computeFullscreenControlsDockPosition({
+      anchorRect: null,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+    });
+    expect(fallback).toEqual({
+      left: 24,
+      top: null,
+      bottom: 24,
+      height: 40,
+      centered: false,
+      anchored: false,
+    });
+  });
+
+  it('迁移目标插入失败（before 锚点无父节点）时不误触发 onUnmount', () => {
+    const { body } = installFakeDom();
+    const onUnmount = vi.fn();
+    let detachedAnchor: FakeNode | null = null;
+
+    const injector = new DomInjector({ observeDebounceMs: 0 });
+    injector.registerSlot({
+      id: 'slot-insert-fail',
+      create: () => createFakeNode('div') as unknown as HTMLElement,
+      targets: [
+        {
+          mode: 'before-detached',
+          resolve: () => detachedAnchor as unknown as HTMLElement | null,
+          position: 'before',
+        },
+        { mode: 'fallback', resolve: () => document.body, position: 'append' },
+      ],
+      onUnmount,
+    });
+
+    injector.start();
+    expect(injector.getMode('slot-insert-fail')).toBe('fallback');
+    expect(body.lastElementChild?.id).toBe('slot-insert-fail');
+
+    // 提供了一个无父节点的锚点，before 插入返回 false，不应误触 onUnmount
+    detachedAnchor = createFakeNode('div', 'orphan');
+    injector.sync();
+    expect(onUnmount).not.toHaveBeenCalled();
+    expect(injector.getMode('slot-insert-fail')).toBe('fallback');
+
+    injector.stop();
+  });
+});
