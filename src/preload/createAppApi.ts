@@ -11,6 +11,7 @@ import type {
   ProbeResult,
   SleepTimerCommand,
   SleepTimerState,
+  UpdateCheckResult,
 } from '../shared/types';
 
 /**
@@ -38,6 +39,12 @@ export function createAppApi(): FnMusicAppApi {
     showMainWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SHOW_MAIN) as Promise<void>,
 
     openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_OPEN_SETTINGS) as Promise<void>,
+
+    openExternalUrl: (url: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url) as Promise<void>,
+
+    checkForUpdates: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK) as Promise<UpdateCheckResult>,
 
     quitApp: () => ipcRenderer.invoke(IPC_CHANNELS.APP_QUIT) as Promise<void>,
 

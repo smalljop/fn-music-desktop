@@ -106,6 +106,20 @@ export interface ProbeResult {
   attempts: ProbeAttempt[];
 }
 
+export interface UpdateCheckResult {
+  status: 'up-to-date' | 'update-available' | 'error';
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseName: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  downloadUrl: string;
+  mirrorDownloadUrl: string;
+  source: 'github' | 'mirror' | 'none';
+  sourceLabel: string;
+  error?: string;
+}
+
 export interface LyricLine {
   time: number;
   text: string;
@@ -163,6 +177,8 @@ export interface FnMusicAppApi {
   clearSessionData(): Promise<void>;
   showMainWindow(): Promise<void>;
   openSettings(): Promise<void>;
+  openExternalUrl(url: string): Promise<void>;
+  checkForUpdates(): Promise<UpdateCheckResult>;
   quitApp(): Promise<void>;
   getPlaybackState(): Promise<PlaybackState>;
   dispatchPlayerCommand(command: PlayerCommand, value?: unknown): Promise<void>;

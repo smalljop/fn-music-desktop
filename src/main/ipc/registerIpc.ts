@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ipcMain } from 'electron';
+import { ipcMain, shell } from 'electron';
 import { resolveThemePalette } from '../../shared/theme';
 import { IPC_CHANNELS } from '../../shared/constants';
 import type {
@@ -13,6 +13,7 @@ import type {
 import type { ConfigStore } from '../config/ConfigStore';
 import type { OnlineLyricService } from '../lyrics/OnlineLyricService';
 import { probeNasEndpoints } from '../network/NetworkService';
+import type { UpdateService } from '../network/UpdateService';
 import type { PlaybackStore } from '../state/PlaybackStore';
 import type { SleepTimerService } from '../state/SleepTimerService';
 import type { ShortcutManager } from '../system/ShortcutManager';
@@ -26,6 +27,7 @@ export interface IpcDependencies {
   playbackStore: PlaybackStore;
   sleepTimerService: SleepTimerService;
   onlineLyricService: OnlineLyricService;
+  updateService: UpdateService;
   shortcutManager: ShortcutManager;
   mainWindow: MainWindow;
   miniPlayerWindow: MiniPlayerWindow;
@@ -44,6 +46,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     playbackStore,
     sleepTimerService,
     onlineLyricService,
+    updateService,
     shortcutManager,
     mainWindow,
     miniPlayerWindow,
@@ -191,6 +194,15 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle(IPC_CHANNELS.APP_QUIT, () => {
     onQuitApp();
   });
+
+  ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_event, url: string) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url.trim())) {
+      return;
+    }
+    await shell.openExternal(url.trim());
+  });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, () => updateService.checkForUpdates());
 
   ipcMain.on(IPC_CHANNELS.WINDOW_TOGGLE_MAXIMIZE, () => {
     mainWindow.toggleMaximize();

@@ -6,6 +6,21 @@ export const APP_DISPLAY_NAME = '飞牛音乐';
 export const APP_VERSION = 'v0.1';
 export const APP_DEVELOPER = 'wang';
 export const APP_DEVELOPER_EMAIL = '250543222@qq.com';
+export const APP_REPO_OWNER = 'smalljop';
+export const APP_REPO_NAME = 'fn-music-desktop';
+export const APP_REPO_URL = `https://github.com/${APP_REPO_OWNER}/${APP_REPO_NAME}`;
+export const APP_RELEASES_URL = `${APP_REPO_URL}/releases`;
+
+export const UPDATE_CHECK_TIMEOUT_MS = 5000;
+
+/**
+ * 国内常用的 GitHub Release 下载加速镜像前缀（按优先级排列）
+ */
+export const GITHUB_MIRROR_PREFIXES = [
+  'https://gh-proxy.com/',
+  'https://ghfast.top/',
+  'https://ghproxy.net/',
+] as const;
 
 export const DEFAULT_LAN_URL = '';
 export const DEFAULT_PROBE_TIMEOUT_MS = 2000;
@@ -130,6 +145,8 @@ export const IPC_CHANNELS = {
   MINI_PLAYER_GET_VISIBLE: 'mini-player:get-visible',
   MINI_PLAYER_VISIBILITY_CHANGED: 'mini-player:visibility-changed',
   APP_QUIT: 'app:quit',
+  APP_OPEN_EXTERNAL: 'app:open-external',
+  UPDATE_CHECK: 'update:check',
   LYRICS_SET_VISIBLE: 'lyrics:set-visible',
   LYRICS_FETCH_ONLINE: 'lyrics:fetch-online',
 } as const;

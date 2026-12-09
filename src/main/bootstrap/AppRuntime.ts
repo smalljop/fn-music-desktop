@@ -4,6 +4,7 @@ import type { ConfigStore } from '../config/ConfigStore';
 import { registerIpcHandlers } from '../ipc/registerIpc';
 import { OnlineLyricService } from '../lyrics/OnlineLyricService';
 import { probeNasEndpoints } from '../network/NetworkService';
+import { UpdateService } from '../network/UpdateService';
 import { PlaybackStore } from '../state/PlaybackStore';
 import { SleepTimerService } from '../state/SleepTimerService';
 import { DockController } from '../system/DockController';
@@ -27,6 +28,7 @@ import {
 export class AppRuntime {
   private readonly playbackStore = new PlaybackStore();
   private readonly onlineLyricService = new OnlineLyricService();
+  private readonly updateService = new UpdateService();
   private readonly mainWindow: MainWindow;
   private readonly lyricsWindow: LyricsWindow;
   private readonly settingsWindow = new SettingsWindow();
@@ -131,6 +133,7 @@ export class AppRuntime {
       playbackStore: this.playbackStore,
       sleepTimerService: this.sleepTimerService,
       onlineLyricService: this.onlineLyricService,
+      updateService: this.updateService,
       shortcutManager: this.shortcutManager,
       mainWindow: this.mainWindow,
       miniPlayerWindow: this.miniPlayerWindow,
