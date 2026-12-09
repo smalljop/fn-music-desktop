@@ -5,7 +5,7 @@
 export const APP_DISPLAY_NAME = '飞牛音乐';
 export const APP_DEV_DISPLAY_NAME = '飞牛音乐 Dev';
 export const MAX_CUSTOM_APP_NAME_LENGTH = 32;
-export const APP_VERSION = 'v0.2';
+export const APP_VERSION = 'v0.2.1';
 export const APP_DEVELOPER = 'wang';
 export const APP_DEVELOPER_EMAIL = '250543222@qq.com';
 export const APP_REPO_OWNER = 'smalljop';
