@@ -36,3 +36,5 @@ mac:
       NSAllowsLocalNetworking: true
     NSLocalNetworkUsageDescription: 飞牛音乐需要访问本地网络以探测并连接你的局域网 NAS 服务。
     NSMicrophoneUsageDescription: 飞牛音乐需要枚举系统音频输出设备以支持音频输出切换。
+dmg:
+  sign: false
