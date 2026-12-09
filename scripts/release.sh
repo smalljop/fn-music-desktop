@@ -1,26 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 飞牛音乐 macOS 一键发布脚本（同步版本号 -> 测试构建 -> 提交 -> 打 Tag -> 推送触发 GitHub Releases 自动打包）
+# 飞牛音乐 macOS 一键发布脚本（同步版本号 -> 构建测试 -> 提交 -> 打 Tag -> 推送触发 GitHub Releases 自动打包）
 # 用法：
-#   bash scripts/release.sh 0.2              # 更新到 v0.2（package.json 写入 0.2.0），测试构建后推送 tag 触发 GitHub Actions 发布 Universal DMG
-#   bash scripts/release.sh 0.2 --local-dmg  # 同上，并同时在本机额外打包一份 Universal .dmg 到 release/ 目录
+#   bash scripts/release.sh 0.2                    # 更新到 v0.2（package.json 写入 0.2.0），构建测试后推送 tag 触发 GitHub Actions 发布 Universal DMG
+#   bash scripts/release.sh 0.2 --local-dmg        # 同上，并同时在本机额外打包一份 Universal .dmg 到 release/ 目录
+#   bash scripts/release.sh 0.1 --force            # 强制覆盖已存在的 v0.1 标签并重新触发 GitHub Releases 打包替换
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 if [ $# -lt 1 ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  echo "用法: bash scripts/release.sh <版本号> [--local-dmg]"
+  echo "用法: bash scripts/release.sh <版本号> [--local-dmg] [--force]"
   echo "示例: bash scripts/release.sh 0.2"
   echo "      bash scripts/release.sh 0.2.1 --local-dmg"
+  echo "      bash scripts/release.sh 0.1 --force"
   exit 1
 fi
 
 RAW_VERSION="${1#v}"
+shift
 LOCAL_DMG="false"
-if [ "${2:-}" = "--local-dmg" ]; then
-  LOCAL_DMG="true"
-fi
+FORCE_TAG="false"
+
+for arg in "$@"; do
+  case "$arg" in
+    --local-dmg) LOCAL_DMG="true" ;;
+    --force|-f) FORCE_TAG="true" ;;
+    *)
+      echo "[release] 未知参数: $arg"
+      exit 1
+      ;;
+  esac
+done
 
 # 校验版本号格式（支持 X.Y 或 X.Y.Z）
 if [[ "$RAW_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
@@ -43,14 +55,16 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
-if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
-  echo "[release] 本地标签 ${TAG_NAME} 已存在，请更换新版本号。"
-  exit 1
-fi
+if [ "$FORCE_TAG" != "true" ]; then
+  if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
+    echo "[release] 本地标签 ${TAG_NAME} 已存在，请更换新版本号或追加 --force 覆盖。"
+    exit 1
+  fi
 
-if git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "$TAG_NAME"; then
-  echo "[release] 远端标签 ${TAG_NAME} 已存在，请更换新版本号。"
-  exit 1
+  if git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "$TAG_NAME"; then
+    echo "[release] 远端标签 ${TAG_NAME} 已存在，请更换新版本号或追加 --force 覆盖。"
+    exit 1
+  fi
 fi
 
 echo "[release] 准备发布版本: ${DISPLAY_VERSION} (package.json: ${SEMVER_VERSION})"
@@ -96,9 +110,15 @@ if [ -n "$(git status --porcelain package.json src/shared/constants.ts)" ]; then
   git commit -m "release: 发布 ${TAG_NAME}"
 fi
 
-git tag -a "$TAG_NAME" -m "Release ${TAG_NAME} (macOS Universal)"
-git push origin main
-git push origin "$TAG_NAME"
+if [ "$FORCE_TAG" = "true" ]; then
+  git tag -f -a "$TAG_NAME" -m "Release ${TAG_NAME} (macOS Universal)"
+  git push origin main
+  git push -f origin "$TAG_NAME"
+else
+  git tag -a "$TAG_NAME" -m "Release ${TAG_NAME} (macOS Universal)"
+  git push origin main
+  git push origin "$TAG_NAME"
+fi
 
 REPO_URL="$(git remote get-url origin | sed 's/\.git$//')"
 echo ""
