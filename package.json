@@ -1,7 +1,7 @@
 {
   "name": "fn-music-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "飞牛音乐 macOS 桌面增强版 (Electron)",
   "license": "MIT",
   "author": "FnOS Music Desktop",
