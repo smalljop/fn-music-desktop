@@ -77,16 +77,16 @@ if (raw === next && !raw.includes(`export const APP_VERSION = '\''${display}'\''
 fs.writeFileSync(constPath, next, "utf8");
 ' "$SEMVER_VERSION" "$DISPLAY_VERSION"
 
-# 3. 运行单元测试与构建验证
-echo "[release] 1/3 运行单元测试..."
+# 3. 执行构建与单元测试验证
+echo "[release] 1/3 执行类型检查与全量构建..."
+pnpm run build
+
+echo "[release] 2/3 运行单元测试..."
 pnpm test
 
 if [ "$LOCAL_DMG" = "true" ]; then
-  echo "[release] 2/3 构建并打包本地 macOS Universal DMG..."
-  pnpm run dist:mac
-else
-  echo "[release] 2/3 执行类型检查与全量构建验证..."
-  pnpm run build
+  echo "[release] 2.5/3 打包本地 macOS Universal DMG..."
+  pnpm exec electron-builder --mac dmg --universal
 fi
 
 # 4. 提交版本变更、创建标签并推送到 GitHub

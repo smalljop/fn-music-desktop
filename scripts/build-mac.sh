@@ -19,16 +19,19 @@ if [ ! -d "node_modules" ]; then
   pnpm install --frozen-lockfile
 fi
 
-echo "[build-mac] 1/2 运行单元测试..."
+echo "[build-mac] 1/3 构建主进程、桥接脚本与渲染层..."
+pnpm run build
+
+echo "[build-mac] 2/3 运行单元测试..."
 pnpm test
 
 if [ "${1:-}" = "--app" ]; then
-  echo "[build-mac] 2/2 构建并打包已签名的 macOS .app..."
-  pnpm run pack:mac
+  echo "[build-mac] 3/3 打包并签名 macOS .app..."
+  pnpm exec electron-builder --mac dir --arm64
   echo "[build-mac] 完成！应用包位置：$ROOT_DIR/release/mac-arm64/飞牛音乐.app"
 else
-  echo "[build-mac] 2/2 构建并打包已签名的 macOS .dmg 与 .app..."
-  pnpm run dist:mac
+  echo "[build-mac] 3/3 打包并签名 macOS Universal .dmg..."
+  pnpm exec electron-builder --mac dmg --universal
   echo "[build-mac] 完成！产物目录：$ROOT_DIR/release/"
   ls -lh "$ROOT_DIR/release"/*.dmg 2>/dev/null || true
 fi
