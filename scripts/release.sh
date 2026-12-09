@@ -114,10 +114,20 @@ if [ "$FORCE_TAG" = "true" ]; then
   git tag -f -a "$TAG_NAME" -m "Release ${TAG_NAME} (macOS Universal)"
   git push origin main
   git push -f origin "$TAG_NAME"
+  if git remote get-url gitee >/dev/null 2>&1; then
+    echo "[release] 同步推送 main 与 ${TAG_NAME} 到 Gitee..."
+    GIT_TERMINAL_PROMPT=0 git push gitee main || echo "[release] 提示：Gitee main 推送失败（可能未配置凭据），请稍后手动同步"
+    GIT_TERMINAL_PROMPT=0 git push -f gitee "$TAG_NAME" || echo "[release] 提示：Gitee 标签推送失败（可能未配置凭据），请稍后手动同步"
+  fi
 else
   git tag -a "$TAG_NAME" -m "Release ${TAG_NAME} (macOS Universal)"
   git push origin main
   git push origin "$TAG_NAME"
+  if git remote get-url gitee >/dev/null 2>&1; then
+    echo "[release] 同步推送 main 与 ${TAG_NAME} 到 Gitee..."
+    GIT_TERMINAL_PROMPT=0 git push gitee main || echo "[release] 提示：Gitee main 推送失败（可能未配置凭据），请稍后手动同步"
+    GIT_TERMINAL_PROMPT=0 git push gitee "$TAG_NAME" || echo "[release] 提示：Gitee 标签推送失败（可能未配置凭据），请稍后手动同步"
+  fi
 fi
 
 REPO_URL="$(git remote get-url origin | sed 's/\.git$//')"
