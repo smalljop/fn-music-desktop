@@ -17,6 +17,7 @@ import { Slider } from '../../components/ui/Slider';
 import { Switch } from '../../components/ui/Switch';
 import { cn } from '../../lib/cn';
 import { SettingCard, SettingRow } from '../components/SettingRow';
+import { QuickSoundScenesCard } from './QuickSoundScenesCard';
 
 interface AudioEqTabProps {
   config: AppConfig;
@@ -100,6 +101,7 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
       {
         ...effects,
         enabled: true,
+        scene: 'none',
         preset: presetId,
         bands: presetId === 'custom' ? effects.bands : getPresetBands(presetId),
       },
@@ -110,7 +112,11 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
   const handleBandChange = (index: number, gain: number) => {
     const bands = [...effects.bands];
     bands[index] = gain;
-    updateEffects({ ...effects, enabled: true, preset: 'custom', bands }, undefined, true);
+    updateEffects(
+      { ...effects, enabled: true, scene: 'none', preset: 'custom', bands },
+      undefined,
+      true,
+    );
   };
 
   return (
@@ -156,6 +162,8 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
           />
         </SettingRow>
       </SettingCard>
+
+      <QuickSoundScenesCard effects={effects} onUpdateEffects={updateEffects} />
 
       <SettingCard title="专业 10 段参量均衡器（EQ）与声场">
         <SettingRow label="启用专业音效引擎" description="实时作用于标准音频与 FFmpeg WASM 高解析流">
@@ -239,7 +247,7 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
               step={5}
               value={[effects.vocalEnhancement]}
               onValueChange={([v]) =>
-                updateEffects({ ...effects, enabled: true, vocalEnhancement: v }, undefined, true)
+                updateEffects({ ...effects, enabled: true, scene: 'none', vocalEnhancement: v }, undefined, true)
               }
             />
             <span className="w-9 text-right text-xs text-white/70 tabular-nums">
@@ -256,7 +264,7 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
               step={5}
               value={[effects.stereoWidth]}
               onValueChange={([v]) =>
-                updateEffects({ ...effects, enabled: true, stereoWidth: v }, undefined, true)
+                updateEffects({ ...effects, enabled: true, scene: 'none', stereoWidth: v }, undefined, true)
               }
             />
             <span className="w-9 text-right text-xs text-white/70 tabular-nums">

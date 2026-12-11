@@ -13,14 +13,14 @@ html.${PAGE_HIDDEN_CLASS} *,
 html.${PAGE_HIDDEN_CLASS} *::before,
 html.${PAGE_HIDDEN_CLASS} *::after {
   animation-play-state: paused !important;
-  transition-duration: 0.001ms !important;
-  transition-delay: 0s !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 `;
 
 const VIRTUAL_RAF_ID_BASE = 0x40000000;
+/** 隐藏态低频保活节流周期（1fps），避免永久挂起或淘汰导致宿主状态机死锁 */
+export const HIDDEN_RAF_INTERVAL_MS = 1000;
 /** 隐藏态最多保留的待恢复 rAF 回调数，防止后台长时间运行下事件/定时器反复入队导致内存堆积与恢复卡顿 */
 export const MAX_PENDING_RAF_CALLBACKS = 256;
 
@@ -48,6 +48,7 @@ export class PageVisibilityController {
   private nextVirtualRafId = VIRTUAL_RAF_ID_BASE;
   private readonly pendingRafCallbacks = new Map<number, FrameRequestCallback>();
   private flushRafId: number | null = null;
+  private hiddenRafTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly handleVisibilityChange = () => {
     this.recomputeHidden(true);
@@ -109,6 +110,7 @@ export class PageVisibilityController {
       this.nativeCancelRaf.call(window, this.flushRafId);
       this.flushRafId = null;
     }
+    this.clearHiddenRafTimer();
     this.pendingRafCallbacks.clear();
     this.restoreRaf();
 
@@ -131,6 +133,11 @@ export class PageVisibilityController {
         this.flushRafId = null;
       }
       this.ensurePowerSaveStyle();
+      if (this.pendingRafCallbacks.size > 0) {
+        this.scheduleHiddenRafTick();
+      }
+    } else {
+      this.clearHiddenRafTimer();
     }
     this.syncHiddenClass();
 
@@ -184,6 +191,7 @@ export class PageVisibilityController {
           }
         }
         controller.pendingRafCallbacks.set(virtualId, callback);
+        controller.scheduleHiddenRafTick();
         return virtualId;
       }
       return controller.nativeRaf!.call(window, callback);
@@ -191,6 +199,9 @@ export class PageVisibilityController {
 
     window.cancelAnimationFrame = function patchedCancelAnimationFrame(handle: number): void {
       if (controller.pendingRafCallbacks.delete(handle)) {
+        if (controller.pendingRafCallbacks.size === 0) {
+          controller.clearHiddenRafTimer();
+        }
         return;
       }
       controller.nativeCancelRaf!.call(window, handle);
@@ -208,6 +219,53 @@ export class PageVisibilityController {
     this.nativeRaf = null;
     this.nativeCancelRaf = null;
     this.rafPatched = false;
+  }
+
+  private clearHiddenRafTimer(): void {
+    if (this.hiddenRafTimer !== null) {
+      clearTimeout(this.hiddenRafTimer);
+      this.hiddenRafTimer = null;
+    }
+  }
+
+  /**
+   * 隐藏态以 1fps 低频推进 rAF 队列，既保留绝大多数后台省电收益，又防止依赖 rAF 的宿主状态机死锁
+   */
+  private scheduleHiddenRafTick(): void {
+    if (
+      this.hiddenRafTimer !== null ||
+      !this.effectiveHidden ||
+      !this.installed ||
+      this.pendingRafCallbacks.size === 0
+    ) {
+      return;
+    }
+    this.hiddenRafTimer = setTimeout(() => {
+      this.hiddenRafTimer = null;
+      if (!this.effectiveHidden || !this.installed) return;
+
+      const queuedIds = Array.from(this.pendingRafCallbacks.keys());
+      const timestamp =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+
+      for (const id of queuedIds) {
+        if (!this.effectiveHidden || !this.installed) break;
+        const cb = this.pendingRafCallbacks.get(id);
+        if (!cb) continue;
+        this.pendingRafCallbacks.delete(id);
+        try {
+          cb(timestamp);
+        } catch {
+          // 单个页面动画回调异常不得阻断其余待执行回调
+        }
+      }
+
+      if (this.effectiveHidden && this.installed && this.pendingRafCallbacks.size > 0) {
+        this.scheduleHiddenRafTick();
+      }
+    }, HIDDEN_RAF_INTERVAL_MS);
   }
 
   private scheduleFlushPendingRaf(): void {

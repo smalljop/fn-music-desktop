@@ -19,6 +19,7 @@ import {
 import {
   createDefaultAudioEffectsConfig,
   sanitizeAudioEffectsConfig,
+  type AudioEffectsConfig,
 } from '../../shared/audioEffects';
 import { DEFAULT_SHORTCUTS, sanitizeShortcuts } from '../../shared/shortcuts';
 import {
@@ -116,10 +117,14 @@ export function createDefaultConfig(): AppConfig {
   };
 }
 
+export type RawAppConfigInput = Omit<Partial<AppConfig>, 'audioEffects'> & {
+  audioEffects?: Partial<AudioEffectsConfig>;
+};
+
 /**
  * 规范化配置对象，兜底非法数值、空白地址与异常枚举值
  */
-export function sanitizeConfig(raw: Partial<AppConfig> | null | undefined): AppConfig {
+export function sanitizeConfig(raw: RawAppConfigInput | null | undefined): AppConfig {
   const defaults = createDefaultConfig();
   if (!raw || typeof raw !== 'object') {
     return defaults;
@@ -230,7 +235,7 @@ export class ConfigStore {
     return { ...this.current };
   }
 
-  save(next: Partial<AppConfig>): AppConfig {
+  save(next: RawAppConfigInput): AppConfig {
     const prev = this.current;
     const merged = sanitizeConfig({ ...prev, ...next });
     const serialized = `${JSON.stringify(merged, null, 2)}\n`;

@@ -427,11 +427,13 @@
   bottom: 72px;
   right: 24px;
   z-index: 2147483645;
-  width: 472px;
+  width: 492px;
   max-width: calc(100vw - 36px);
-  padding: 16px 18px;
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+  padding: 15px 17px;
   border-radius: 18px;
-  background: rgba(22, 20, 32, 0.86);
+  background: rgba(22, 20, 32, 0.88);
   backdrop-filter: blur(32px) saturate(190%);
   -webkit-backdrop-filter: blur(32px) saturate(190%);
   border: 1px solid rgba(255, 255, 255, 0.15);
@@ -440,7 +442,7 @@
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
   display: none;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
   -webkit-app-region: no-drag;
   user-select: none;
   -webkit-user-select: none;
@@ -488,6 +490,167 @@
 
 .fn-eq-pill-btn:hover {
   background: rgba(255, 255, 255, 0.16);
+}
+
+.fn-eq-ab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.35);
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.14);
+  color: var(--fn-theme-soft-text, #ffdce3);
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+
+.fn-eq-ab-btn svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.fn-eq-ab-btn:hover:not(:disabled) {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.24);
+}
+
+.fn-eq-ab-btn.is-holding {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #ffffff;
+  color: #161420;
+  transform: scale(0.97);
+}
+
+.fn-eq-ab-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.fn-eq-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fn-eq-section-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.fn-eq-scenes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.fn-eq-scene-card {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 255, 255, 0.88);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.fn-eq-scene-card:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.fn-eq-scene-card:active {
+  transform: scale(0.97);
+}
+
+.fn-eq-scene-card.is-active {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.24);
+  border-color: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.62);
+  box-shadow: 0 4px 14px rgba(var(--fn-theme-rgb, 249, 61, 99), 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.fn-eq-scene-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.88);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fn-eq-scene-card.is-active .fn-eq-scene-icon {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.32);
+  color: var(--fn-theme-soft-text, #ffdce3);
+}
+
+.fn-eq-scene-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.fn-eq-scene-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.fn-eq-scene-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fn-eq-scene-tag {
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fn-eq-scene-card.is-active .fn-eq-scene-tag {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.fn-eq-extra-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fn-eq-reverb-room-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.76);
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.fn-eq-reverb-room-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.fn-eq-reverb-room-btn.is-active {
+  background: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.24);
+  border-color: rgba(var(--fn-theme-rgb, 249, 61, 99), 0.52);
+  color: var(--fn-theme-soft-text, #ffdce3);
 }
 
 .fn-eq-presets {
@@ -615,4 +778,8 @@
 #fn-music-eq-panel.is-disabled .fn-eq-presets,
 #fn-music-eq-panel.is-disabled .fn-eq-extras {
   opacity: 0.48;
+}
+
+#fn-music-eq-panel.is-disabled .fn-eq-scenes {
+  opacity: 0.88;
 }

@@ -125,6 +125,9 @@ export function createCommandRouter(deps: CommandRouterDeps): (cmd: PlayerComman
           controlsOverlay.syncAudioEffects();
         }
         break;
+      case 'setAudioEffectsBypass':
+        audioEngine.setBypassPreview(Boolean(payload));
+        break;
       case 'setLyricOffset':
         lyricCoordinator.setLyricOffset(Number(payload));
         break;

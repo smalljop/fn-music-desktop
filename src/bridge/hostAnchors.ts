@@ -9,6 +9,8 @@ export interface HostAnchorIds {
 
 const FALLBACK_SCAN_COOLDOWN_MS = 5000;
 const MAX_TOP_BUTTON_FALLBACK_SCAN = 120;
+const NOW_PLAYING_CORNER_SELECTOR =
+  "[data-now-playing-corner-control='top-left'], [data-now-playing-corner-control='top-right'], [data-now-playing-corner-control]";
 
 export interface FullscreenControlsAnchor {
   rect: DockRect;
@@ -72,6 +74,20 @@ function findLeftProgressSlider(
     }
   }
   return null;
+}
+
+/**
+ * 判断当前是否处于飞牛音乐全屏播放页（避免首页/骨架屏加载阶段无底栏时误触发左下角悬浮回退胶囊）
+ */
+export function isFullscreenNowPlayingPage(ids: HostAnchorIds): boolean {
+  if (typeof document === 'undefined' || isLoginPage()) return false;
+  if (typeof document.querySelector === 'function' && document.querySelector(NOW_PLAYING_CORNER_SELECTOR)) {
+    return true;
+  }
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 800;
+  const injectedSelector = `#${ids.barId}, #${ids.eqPanelId}, #${ids.sleepMenuId}, #${ids.topSettingsId}`;
+  return Boolean(findLeftProgressSlider(injectedSelector, vw, vh));
 }
 
 /**

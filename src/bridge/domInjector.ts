@@ -36,8 +36,10 @@ export interface DomSlotConfig {
 }
 
 export interface DomInjectorOptions {
-  /** 监听 SPA DOM 变更的防抖间隔（毫秒），默认 80ms */
+  /** 监听 SPA DOM 变更的防抖间隔（毫秒），默认 160ms */
   observeDebounceMs?: number;
+  /** 高频 DOM 变更下的最大等待同步上限（毫秒），默认 320ms，防止防抖饥饿 */
+  observeMaxWaitMs?: number;
   /** 是否深度监听子树变化（用于感知局部容器如播放条被 SPA 卸载/重建），默认 true */
   observeSubtree?: boolean;
 }
@@ -55,6 +57,7 @@ interface ManagedSlot {
 }
 
 const DEFAULT_OBSERVE_DEBOUNCE_MS = 160;
+const DEFAULT_OBSERVE_MAX_WAIT_MS = 320;
 const MOUNT_MODE_ATTR = 'data-fn-mount-mode';
 
 function resolveTargetElement(resolver: DomTargetResolver): HTMLElement | null {
@@ -122,10 +125,12 @@ export class DomInjector {
   private readonly styles = new Map<string, ManagedStyle>();
   private readonly slots = new Map<string, ManagedSlot>();
   private readonly debounceMs: number;
+  private readonly maxWaitMs: number;
   private readonly observeSubtree: boolean;
   private observer: MutationObserver | null = null;
   private observedRoot: Node | null = null;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
   private isSyncing = false;
   private externalHidden = false;
@@ -137,6 +142,10 @@ export class DomInjector {
 
   constructor(options: DomInjectorOptions = {}) {
     this.debounceMs = options.observeDebounceMs ?? DEFAULT_OBSERVE_DEBOUNCE_MS;
+    this.maxWaitMs =
+      this.debounceMs <= 0
+        ? 0
+        : (options.observeMaxWaitMs ?? Math.max(this.debounceMs, DEFAULT_OBSERVE_MAX_WAIT_MS));
     this.observeSubtree = options.observeSubtree ?? true;
   }
 
@@ -204,10 +213,7 @@ export class DomInjector {
   stop(): void {
     this.started = false;
     this.pendingSyncOnVisible = false;
-    if (this.syncTimer) {
-      clearTimeout(this.syncTimer);
-      this.syncTimer = null;
-    }
+    this.clearPendingSyncTimers();
     this.detachObserver();
     if (
       this.visibilityListenerAttached &&
@@ -296,10 +302,7 @@ export class DomInjector {
     if (!this.started || typeof document === 'undefined') return;
     if (this.isEffectivelyHidden()) {
       // 主窗口隐藏到后台时主动断开 MutationObserver，避免 SPA 高频 DOM 变更持续分配 MutationRecord 与触发回调
-      if (this.syncTimer) {
-        clearTimeout(this.syncTimer);
-        this.syncTimer = null;
-      }
+      this.clearPendingSyncTimers();
       this.pendingSyncOnVisible = true;
       this.detachObserver();
       return;
@@ -309,6 +312,27 @@ export class DomInjector {
       this.pendingSyncOnVisible = false;
       this.scheduleSync();
     }
+  }
+
+  private clearPendingSyncTimers(): void {
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+    if (this.maxWaitTimer) {
+      clearTimeout(this.maxWaitTimer);
+      this.maxWaitTimer = null;
+    }
+  }
+
+  private runScheduledSync(): void {
+    this.clearPendingSyncTimers();
+    if (!this.started) return;
+    if (this.isEffectivelyHidden()) {
+      this.pendingSyncOnVisible = true;
+      return;
+    }
+    this.sync();
   }
 
   private scheduleSync(): void {
@@ -323,14 +347,13 @@ export class DomInjector {
     }
     if (this.syncTimer) clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
-      this.syncTimer = null;
-      if (!this.started) return;
-      if (this.isEffectivelyHidden()) {
-        this.pendingSyncOnVisible = true;
-        return;
-      }
-      this.sync();
+      this.runScheduledSync();
     }, this.debounceMs);
+    if (this.maxWaitMs > this.debounceMs && !this.maxWaitTimer) {
+      this.maxWaitTimer = setTimeout(() => {
+        this.runScheduledSync();
+      }, this.maxWaitMs);
+    }
   }
 
   private ensureStyle(id: string, css: string): void {

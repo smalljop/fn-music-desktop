@@ -1,14 +1,17 @@
 import {
+  applyQuickSoundScene,
   createDefaultAudioEffectsConfig,
   getPresetBands,
+  REVERB_ROOMS,
   type AudioEffectsConfig,
   type EqPresetId,
+  type QuickSoundSceneIconKey,
 } from '../shared/audioEffects';
 import type { BridgeOverlayState, SleepTimerCommand } from '../shared/types';
 import { computeFullscreenControlsDockPosition, positionPopoverElement } from './domGeometry';
 import { DomInjector } from './domInjector';
 import {
-  isLoginPage,
+  isFullscreenNowPlayingPage,
   resolveFullscreenControlsAnchor,
   resolveTopSettingsCapsule,
 } from './hostAnchors';
@@ -26,6 +29,7 @@ import {
 export interface InPageControlsCallbacks {
   getAudioEffects: () => AudioEffectsConfig;
   onChangeAudioEffects: (next: AudioEffectsConfig) => void;
+  onSetBypassPreview?: (bypass: boolean) => void;
   onToggleDesktopLyrics: () => void;
   onSetSleepTimer: (cmd: SleepTimerCommand) => void;
   onToggleMiniPlayer: () => void;
@@ -73,6 +77,17 @@ export class InPageControlsOverlay {
   private fallbackAnchorOrigin: { left: number; top: number } | null = null;
   private playerBarWrapperEl: HTMLElement | null = null;
   private topSettingsParentEl: HTMLElement | null = null;
+  private bypassHolding = false;
+  private readonly releaseAbBypass = () => {
+    if (!this.bypassHolding) return;
+    this.bypassHolding = false;
+    this.callbacks.onSetBypassPreview?.(false);
+    const eqPanel = this.injector.getElement(EQ_PANEL_ID);
+    const abBtn = eqPanel?.querySelector<HTMLButtonElement>('[data-eq-ab]');
+    const abLabel = eqPanel?.querySelector<HTMLElement>('[data-eq-ab-label]');
+    abBtn?.classList.remove('is-holding');
+    if (abLabel) abLabel.textContent = '按住听原声';
+  };
   private readonly handleDocumentClick = (event: MouseEvent) => {
     if (!this.eqOpen && !this.sleepMenuOpen) return;
     const target = event.target as HTMLElement | null;
@@ -118,7 +133,7 @@ export class InPageControlsOverlay {
           },
           {
             mode: MOUNT_MODE_FALLBACK,
-            resolve: () => (isLoginPage() ? null : document.body),
+            resolve: () => (isFullscreenNowPlayingPage(HOST_ANCHOR_IDS) ? document.body : null),
             position: 'append',
           },
         ],
@@ -224,6 +239,11 @@ export class InPageControlsOverlay {
 
     document.addEventListener('click', this.handleDocumentClick);
     window.addEventListener('resize', this.handleWindowResize);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pointerup', this.releaseAbBypass);
+      window.addEventListener('pointercancel', this.releaseAbBypass);
+      window.addEventListener('blur', this.releaseAbBypass);
+    }
   }
 
   updateOverlayState(next: BridgeOverlayState): void {
@@ -255,11 +275,15 @@ export class InPageControlsOverlay {
       }
       this.resizeRafId = 0;
     }
+    this.releaseAbBypass();
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('click', this.handleDocumentClick);
     }
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('resize', this.handleWindowResize);
+      window.removeEventListener('pointerup', this.releaseAbBypass);
+      window.removeEventListener('pointercancel', this.releaseAbBypass);
+      window.removeEventListener('blur', this.releaseAbBypass);
     }
     this.injector.stop();
   }
@@ -425,13 +449,43 @@ export class InPageControlsOverlay {
       const target = event.target as HTMLElement | null;
       if (!target) return;
 
+      const sceneBtn = target.closest<HTMLButtonElement>('[data-eq-scene]');
+      if (sceneBtn) {
+        this.releaseAbBypass();
+        const sceneId = sceneBtn.dataset.eqScene as QuickSoundSceneIconKey;
+        const next = applyQuickSoundScene(this.callbacks.getAudioEffects(), sceneId);
+        this.callbacks.onChangeAudioEffects(next);
+        this.syncVisualState();
+        return;
+      }
+
+      const reverbRoomBtn = target.closest<HTMLButtonElement>('[data-eq-reverb-room]');
+      if (reverbRoomBtn) {
+        this.releaseAbBypass();
+        const current = this.callbacks.getAudioEffects();
+        const idx = REVERB_ROOMS.findIndex((r) => r.id === current.reverbRoom);
+        const nextRoom = REVERB_ROOMS[(idx + 1) % REVERB_ROOMS.length].id;
+        const nextAmount = nextRoom !== 'off' && current.reverbAmount <= 0 ? 30 : current.reverbAmount;
+        this.callbacks.onChangeAudioEffects({
+          ...current,
+          enabled: nextRoom !== 'off' ? true : current.enabled,
+          scene: 'none',
+          reverbRoom: nextRoom,
+          reverbAmount: nextAmount,
+        });
+        this.syncVisualState();
+        return;
+      }
+
       const presetBtn = target.closest<HTMLButtonElement>('[data-eq-preset]');
       if (presetBtn) {
+        this.releaseAbBypass();
         const presetId = presetBtn.dataset.eqPreset as EqPresetId;
         const current = this.callbacks.getAudioEffects();
         this.callbacks.onChangeAudioEffects({
           ...current,
           enabled: true,
+          scene: 'none',
           preset: presetId,
           bands: presetId === 'custom' ? current.bands : getPresetBands(presetId),
         });
@@ -440,32 +494,56 @@ export class InPageControlsOverlay {
       }
 
       if (target.closest('[data-eq-reset]')) {
+        this.releaseAbBypass();
         this.callbacks.onChangeAudioEffects(createDefaultAudioEffectsConfig());
         this.syncVisualState();
         return;
       }
 
       if (target.closest('[data-eq-close]')) {
+        this.releaseAbBypass();
         this.eqOpen = false;
         this.syncPanelVisibility();
       }
     });
 
+    panel.addEventListener('pointerdown', (event) => {
+      if ((event as PointerEvent).button !== 0) return;
+      const abBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-eq-ab]');
+      if (!abBtn || abBtn.disabled) return;
+      this.bypassHolding = true;
+      abBtn.classList.add('is-holding');
+      const abLabel = panel.querySelector<HTMLElement>('[data-eq-ab-label]');
+      if (abLabel) abLabel.textContent = '正在听原声…';
+      this.callbacks.onSetBypassPreview?.(true);
+    });
+    panel.addEventListener('pointerup', this.releaseAbBypass);
+    panel.addEventListener('pointercancel', this.releaseAbBypass);
+    panel.addEventListener('pointerleave', this.releaseAbBypass);
+
     panel.addEventListener('input', (event) => {
       const target = event.target as HTMLInputElement | null;
       if (!target) return;
+      this.releaseAbBypass();
       const current = this.callbacks.getAudioEffects();
 
       if (target.dataset.eqBand !== undefined) {
         const idx = Number(target.dataset.eqBand);
         const bands = [...current.bands];
         bands[idx] = Number(target.value);
-        this.callbacks.onChangeAudioEffects({ ...current, enabled: true, preset: 'custom', bands });
+        this.callbacks.onChangeAudioEffects({
+          ...current,
+          enabled: true,
+          scene: 'none',
+          preset: 'custom',
+          bands,
+        });
         this.syncVisualState();
       } else if (target.hasAttribute('data-eq-vocal')) {
         this.callbacks.onChangeAudioEffects({
           ...current,
           enabled: true,
+          scene: 'none',
           vocalEnhancement: Number(target.value),
         });
         this.syncVisualState();
@@ -473,7 +551,26 @@ export class InPageControlsOverlay {
         this.callbacks.onChangeAudioEffects({
           ...current,
           enabled: true,
+          scene: 'none',
           stereoWidth: Number(target.value),
+        });
+        this.syncVisualState();
+      } else if (target.hasAttribute('data-eq-reverb')) {
+        const amount = Number(target.value);
+        this.callbacks.onChangeAudioEffects({
+          ...current,
+          enabled: true,
+          scene: 'none',
+          reverbRoom: amount > 0 && current.reverbRoom === 'off' ? 'livehouse' : current.reverbRoom,
+          reverbAmount: amount,
+        });
+        this.syncVisualState();
+      } else if (target.hasAttribute('data-eq-warmth')) {
+        this.callbacks.onChangeAudioEffects({
+          ...current,
+          enabled: true,
+          scene: 'none',
+          tubeWarmth: Number(target.value),
         });
         this.syncVisualState();
       }
@@ -482,6 +579,7 @@ export class InPageControlsOverlay {
     panel.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement | null;
       if (!target) return;
+      this.releaseAbBypass();
       const current = this.callbacks.getAudioEffects();
 
       if (target.hasAttribute('data-eq-enabled')) {
@@ -493,6 +591,22 @@ export class InPageControlsOverlay {
       } else if (target.hasAttribute('data-eq-fade')) {
         this.callbacks.onChangeAudioEffects({ ...current, smoothFade: target.checked });
         this.syncVisualState();
+      } else if (target.hasAttribute('data-eq-surround3d')) {
+        this.callbacks.onChangeAudioEffects({
+          ...current,
+          enabled: target.checked ? true : current.enabled,
+          scene: 'none',
+          surround3d: target.checked,
+        });
+        this.syncVisualState();
+      } else if (target.hasAttribute('data-eq-vocal-remover')) {
+        this.callbacks.onChangeAudioEffects({
+          ...current,
+          enabled: target.checked ? true : current.enabled,
+          scene: 'none',
+          vocalRemover: target.checked,
+        });
+        this.syncVisualState();
       }
     });
 
@@ -500,6 +614,7 @@ export class InPageControlsOverlay {
   }
 
   private closePopovers(): void {
+    this.releaseAbBypass();
     if (!this.eqOpen && !this.sleepMenuOpen) return;
     this.eqOpen = false;
     this.sleepMenuOpen = false;

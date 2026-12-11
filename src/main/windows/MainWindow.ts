@@ -67,6 +67,7 @@ export class MainWindow {
   private unresponsiveTimer: ReturnType<typeof setTimeout> | null = null;
   private showingUnresponsiveDialog = false;
   private lastBackgroundThrottling = false;
+  private lastReportedVisible: boolean | null = null;
 
   constructor(
     private readonly configStore: ConfigStore,
@@ -154,7 +155,9 @@ export class MainWindow {
       this.isUnresponsive = false;
       this.pendingRecoveryUrl = null;
       this.clearUnresponsiveTimer();
-      this.sendPlayerCommand('setWindowVisibility', this.isVisible());
+      const visible = this.isVisible();
+      this.lastReportedVisible = visible;
+      this.sendPlayerCommand('setWindowVisibility', visible);
     });
 
     win.webContents.on('render-process-gone', (_event, details) => {
@@ -200,6 +203,12 @@ export class MainWindow {
       }
     });
 
+    win.on('focus', () => {
+      if (this.isVisible()) {
+        this.emitVisibilityChange(true);
+      }
+    });
+
     win.on('restore', () => {
       this.emitVisibilityChange(true);
     });
@@ -216,6 +225,7 @@ export class MainWindow {
       this.isUnresponsive = false;
       this.pendingRecoveryUrl = null;
       this.lastBackgroundThrottling = false;
+      this.lastReportedVisible = null;
       this.clearUnresponsiveTimer();
       this.win = null;
     });
@@ -406,6 +416,8 @@ export class MainWindow {
   }
 
   private emitVisibilityChange(visible: boolean): void {
+    if (this.lastReportedVisible === visible) return;
+    this.lastReportedVisible = visible;
     this.sendPlayerCommand('setWindowVisibility', visible);
     this.onVisibilityChange?.(visible);
   }

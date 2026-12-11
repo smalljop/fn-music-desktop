@@ -10,7 +10,7 @@ import { LyricCoordinator } from '../src/bridge/features/lyricCoordinator';
 import { buildCleanChromeUserAgent } from '../src/main/windows/windowUtils';
 import type { AudioEffectsConfig, PlaybackState } from '../src/shared/types';
 
-function createBridgeSandbox() {
+function createBridgeSandbox(sandboxOptions?: { nowPlayingCorner?: boolean }) {
   const reportedStates: PlaybackState[] = [];
   const actionHandlers = new Map<string, (...args: unknown[]) => void>();
   const styleElements = new Map<string, FakeBridgeEl>();
@@ -219,7 +219,10 @@ function createBridgeSandbox() {
       };
       return el;
     },
-    querySelector: () => null,
+    querySelector: (sel: string) =>
+      sandboxOptions?.nowPlayingCorner && sel.includes('data-now-playing-corner-control')
+        ? ({} as unknown as FakeBridgeEl)
+        : null,
     querySelectorAll: () => [],
     addEventListener: vi.fn(),
   };
@@ -416,14 +419,20 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
   });
 
   it('注入页面内原生控制条、支持歌词时间偏移微调与实时音效更新', async () => {
-    const env = createBridgeSandbox();
+    const homeEnv = createBridgeSandbox();
+    // 首页加载期尚未渲染 .music-player-glass 且非全屏播放页时，不应误把回退控制条挂到左下角
+    expect(homeEnv.bodyElements.has('fn-music-injected-controls')).toBe(false);
+    expect(homeEnv.bodyElements.has('fn-music-eq-panel')).toBe(true);
+    expect(homeEnv.bodyElements.has('fn-music-sleep-menu')).toBe(true);
+
+    const env = createBridgeSandbox({ nowPlayingCorner: true });
     const bridge = env.fakeWindow.__FN_MUSIC_BRIDGE__ as {
       command: (cmd: string, val?: unknown) => void;
       getState: () => PlaybackState;
       getAudioEffects: () => AudioEffectsConfig;
     };
 
-    // 页面内控制条、EQ 面板、睡眠菜单均已注入
+    // 全屏播放页模式下页面内控制条、EQ 面板、睡眠菜单均已注入
     expect(env.bodyElements.has('fn-music-injected-controls')).toBe(true);
     expect(env.bodyElements.has('fn-music-eq-panel')).toBe(true);
     expect(env.bodyElements.has('fn-music-sleep-menu')).toBe(true);

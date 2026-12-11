@@ -14,6 +14,7 @@ vi.mock('electron', () => ({
 import { DomInjector } from '../src/bridge/domInjector';
 import { MacosAppearanceController } from '../src/bridge/features/macosAppearance';
 import {
+  HIDDEN_RAF_INTERVAL_MS,
   MAX_PENDING_RAF_CALLBACKS,
   PAGE_HIDDEN_CLASS,
   PageVisibilityController,
@@ -137,12 +138,14 @@ function createFakeDomEnvironment() {
   };
 }
 
-describe('PageVisibilityController 隐藏态省电与 rAF 挂起', () => {
+describe('PageVisibilityController 隐藏态省电与 rAF 低频节流', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it('主窗口隐藏时（即使 document.hidden 为 false）注入省电样式并挂起 rAF，恢复可见后按序执行', () => {
+  it('主窗口隐藏时注入省电样式（不篡改全局 transition），以低频保活执行 rAF 且恢复可见后立即归还原生帧', () => {
+    vi.useFakeTimers();
     const env = createFakeDomEnvironment();
     vi.stubGlobal('document', env.fakeDoc);
     vi.stubGlobal('window', env.fakeWin);
@@ -170,25 +173,40 @@ describe('PageVisibilityController 隐藏态省电与 rAF 挂起', () => {
     expect(controller.isHidden()).toBe(true);
     expect(env.classes.has(PAGE_HIDDEN_CLASS)).toBe(true);
     expect(env.styles.size).toBe(1);
+    const hiddenCss = Array.from(env.styles.values())[0]?.textContent ?? '';
+    expect(hiddenCss).toContain('backdrop-filter: none');
+    expect(hiddenCss).toContain('animation-play-state: paused');
+    expect(hiddenCss).not.toContain('transition-duration');
+    expect(hiddenCss).not.toContain('transition-delay');
     expect(onHiddenChange).toHaveBeenCalledWith(true);
 
-    // 隐藏态调用 rAF 不应触发原生 nativeRaf
-    const order: string[] = [];
-    const idA = window.requestAnimationFrame(() => order.push('A'));
-    const idB = window.requestAnimationFrame(() => {
-      order.push('B');
+    // 隐藏态调用 rAF 不应触发原生 nativeRaf，而是在 HIDDEN_RAF_INTERVAL_MS 后低频执行（避免宿主状态机卡死）
+    const hiddenOrder: string[] = [];
+    const hiddenA = window.requestAnimationFrame(() => hiddenOrder.push('A'));
+    const hiddenB = window.requestAnimationFrame(() => {
+      hiddenOrder.push('B');
       throw new Error('page animation error');
     });
-    const idC = window.requestAnimationFrame(() => order.push('C'));
-    expect(idA).toBeGreaterThan(0);
-    expect(idB).toBeGreaterThan(idA);
+    const hiddenC = window.requestAnimationFrame(() => hiddenOrder.push('C'));
+    expect(hiddenA).toBeGreaterThan(0);
+    expect(hiddenB).toBeGreaterThan(hiddenA);
     expect(env.nativeRaf).toHaveBeenCalledTimes(1);
 
     // 隐藏态取消 A 应从队列移除且不调用原生 cancelAnimationFrame
-    window.cancelAnimationFrame(idA);
+    window.cancelAnimationFrame(hiddenA);
     expect(env.nativeCancelRaf).not.toHaveBeenCalled();
 
-    // 恢复可见：通过一次原生 rAF 调度挂起队列，B 抛错不阻断 C
+    // 经过 HIDDEN_RAF_INTERVAL_MS 后低频执行队列，B 抛错不阻断 C
+    vi.advanceTimersByTime(HIDDEN_RAF_INTERVAL_MS);
+    expect(hiddenOrder).toEqual(['B', 'C']);
+
+    // 未满 HIDDEN_RAF_INTERVAL_MS 即恢复可见：取消低频定时器并交由原生 rAF 一次性按序执行（不重复执行）
+    const resumeOrder: string[] = [];
+    window.requestAnimationFrame(() => resumeOrder.push('R1'));
+    window.requestAnimationFrame(() => resumeOrder.push('R2'));
+    vi.advanceTimersByTime(HIDDEN_RAF_INTERVAL_MS / 2);
+    expect(resumeOrder).toEqual([]);
+
     controller.setWindowVisible(true);
     expect(controller.isHidden()).toBe(false);
     expect(env.classes.has(PAGE_HIDDEN_CLASS)).toBe(false);
@@ -196,10 +214,19 @@ describe('PageVisibilityController 隐藏态省电与 rAF 挂起', () => {
     expect(env.nativeRaf).toHaveBeenCalledTimes(2);
 
     env.flushNativeRaf(32);
-    expect(order).toEqual(['B', 'C']);
+    expect(resumeOrder).toEqual(['R1', 'R2']);
 
-    // dispose 后恢复原生 rAF 并移除样式与 class
+    // 再推进定时器也不会重复触发已执行回调
+    vi.advanceTimersByTime(HIDDEN_RAF_INTERVAL_MS);
+    expect(resumeOrder).toEqual(['R1', 'R2']);
+
+    // 隐藏态排队的任务在 dispose 后不应再触发，且恢复原生 rAF
+    controller.setWindowVisible(false);
+    const disposedCb = vi.fn();
+    window.requestAnimationFrame(disposedCb);
     controller.dispose();
+    vi.advanceTimersByTime(HIDDEN_RAF_INTERVAL_MS);
+    expect(disposedCb).not.toHaveBeenCalled();
     expect(env.styles.size).toBe(0);
     expect(window.requestAnimationFrame).toBe(env.nativeRaf);
   });

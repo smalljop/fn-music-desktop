@@ -117,6 +117,7 @@ function installFnMusicBridge(): void {
         if (effectsSaveTimer) clearTimeout(effectsSaveTimer);
         effectsSaveTimer = setTimeout(flushPendingEffectsSave, 120);
       },
+      onSetBypassPreview: (bypass) => audioEngine.setBypassPreview(bypass),
       onToggleDesktopLyrics: () => void electronBridge?.toggleDesktopLyrics?.().catch(() => {}),
       onSetSleepTimer: (cmd) => void electronBridge?.setSleepTimer?.(cmd).catch(() => {}),
       onToggleMiniPlayer: () => void electronBridge?.toggleMiniPlayer?.().catch(() => {}),

@@ -7,7 +7,12 @@ import type { VisualizerStyleId } from './visualizer';
  * 飞牛音乐 Electron 桌面端共享类型定义
  */
 
-export type { AudioEffectsConfig, EqPresetId } from './audioEffects';
+export type {
+  AudioEffectsConfig,
+  EqPresetId,
+  QuickSoundSceneId,
+  ReverbRoomId,
+} from './audioEffects';
 export type { ShortcutActionKey, ShortcutMap } from './shortcuts';
 export type { ThemeAccentId, ThemeColorPalette } from './theme';
 export type { VisualizerStyleId, VisualizerStylePreset } from './visualizer';
@@ -155,6 +160,7 @@ export type PlayerCommand =
   | 'setCssEnabled'
   | 'setAudioOutput'
   | 'setAudioEffects'
+  | 'setAudioEffectsBypass'
   | 'setLyricOffset'
   | 'setOnlineLyricFallback'
   | 'setPauseOnDisconnect'

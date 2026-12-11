@@ -4,6 +4,7 @@ import {
   computePopoverPosition,
 } from '../src/bridge/domGeometry';
 import { DomInjector } from '../src/bridge/domInjector';
+import { isFullscreenNowPlayingPage } from '../src/bridge/hostAnchors';
 
 interface FakeNode {
   tagName: string;
@@ -169,6 +170,8 @@ describe('DomInjector 通用 DOM 注入工具类', () => {
   const originalDocument = globalThis.document;
 
   afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
       value: originalDocument,
@@ -491,5 +494,123 @@ describe('DomInjector 通用 DOM 注入工具类', () => {
         value: origMutationObserver,
       });
     }
+  });
+
+  it('高频 DOM 变更下通过 observeMaxWaitMs 防止防抖饥饿，按上限触发一次同步', () => {
+    vi.useFakeTimers();
+    const { fakeDoc } = installFakeDom();
+    const origMutationObserver = globalThis.MutationObserver;
+    const observerCallbacks: Array<() => void> = [];
+    const triggerObserver = () => {
+      for (const cb of observerCallbacks) cb();
+    };
+
+    class FakeMutationObserver {
+      constructor(cb: () => void) {
+        observerCallbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+
+    Object.defineProperty(globalThis, 'MutationObserver', {
+      configurable: true,
+      value: FakeMutationObserver,
+    });
+    Object.assign(fakeDoc, {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    try {
+      const resolveTarget = vi.fn(() => null as HTMLElement | null);
+      const injector = new DomInjector({
+        observeDebounceMs: 160,
+        observeMaxWaitMs: 320,
+      });
+      injector.registerSlot({
+        id: 'slot-max-wait',
+        create: () => createFakeNode('div') as unknown as HTMLElement,
+        targets: [{ mode: 'primary', resolve: resolveTarget, position: 'append' }],
+      });
+
+      injector.start();
+      expect(resolveTarget).toHaveBeenCalledTimes(1);
+
+      // 每 80ms 持续触发变更（始终小于 160ms 防抖间隔），若无 maxWait 会被无限推迟
+      vi.advanceTimersByTime(80);
+      triggerObserver();
+      vi.advanceTimersByTime(80);
+      triggerObserver();
+      vi.advanceTimersByTime(80);
+      triggerObserver();
+      expect(resolveTarget).toHaveBeenCalledTimes(1);
+
+      // 到达第一个 maxWait（80 + 320 = 400ms）时必定强制触发一次同步
+      vi.advanceTimersByTime(160);
+      expect(resolveTarget).toHaveBeenCalledTimes(2);
+
+      injector.stop();
+    } finally {
+      Object.defineProperty(globalThis, 'MutationObserver', {
+        configurable: true,
+        value: origMutationObserver,
+      });
+    }
+  });
+
+  it('isFullscreenNowPlayingPage 仅在全屏播放页返回 true，避免首页骨架屏误挂载左下角回退胶囊', () => {
+    const ids = {
+      barId: 'fn-music-injected-controls',
+      topSettingsId: 'fn-music-top-settings-btn',
+      eqPanelId: 'fn-music-eq-panel',
+      sleepMenuId: 'fn-music-sleep-menu',
+    };
+
+    let pathname = '/music/';
+    let cornerEl: unknown = null;
+    let sliders: Array<{
+      closest: (sel: string) => unknown;
+      getBoundingClientRect: () => { left: number; top: number; bottom: number; width: number; height: number };
+    }> = [];
+
+    vi.stubGlobal('window', {
+      location: {
+        get pathname() {
+          return pathname;
+        },
+      },
+      innerWidth: 1280,
+      innerHeight: 800,
+    });
+    vi.stubGlobal('document', {
+      querySelector: (sel: string) => (sel.includes('data-now-playing-corner-control') ? cornerEl : null),
+      querySelectorAll: () => sliders,
+    });
+
+    // 1. 首页加载期（无角标且无左侧进度条）应返回 false
+    expect(isFullscreenNowPlayingPage(ids)).toBe(false);
+
+    // 2. 出现全屏页角标控制按钮时返回 true
+    cornerEl = {};
+    expect(isFullscreenNowPlayingPage(ids)).toBe(true);
+
+    // 3. 登录页即使出现干扰节点也返回 false
+    pathname = '/login';
+    expect(isFullscreenNowPlayingPage(ids)).toBe(false);
+
+    // 4. 无角标但命中左下区域播放进度条时兜底返回 true
+    pathname = '/music/';
+    cornerEl = null;
+    sliders = [
+      {
+        closest: () => null,
+        getBoundingClientRect: () => ({ left: 160, top: 520, bottom: 536, width: 320, height: 16 }),
+      },
+    ];
+    expect(isFullscreenNowPlayingPage(ids)).toBe(true);
   });
 });

@@ -3,10 +3,12 @@ import {
   EQ_MAX_GAIN_DB,
   EQ_MIN_GAIN_DB,
   EQ_PRESETS,
+  QUICK_SOUND_SCENES,
+  REVERB_ROOMS,
   type AudioEffectsConfig,
 } from '../shared/audioEffects';
 import type { SleepTimerState } from '../shared/types';
-import { BRIDGE_ICONS } from './icons';
+import { BRIDGE_ICONS, SCENE_ICONS } from './icons';
 
 export function formatTimerBadge(timer: SleepTimerState): string {
   if (timer.mode === 'after-track') return '末曲';
@@ -47,6 +49,18 @@ export function renderSleepMenuMarkup(): string {
 }
 
 export function renderEqPanelMarkup(): string {
+  const sceneCards = QUICK_SOUND_SCENES.map(
+    (s) => `
+      <button type="button" class="fn-eq-scene-card" data-eq-scene="${s.id}" title="${s.description}">
+        <span class="fn-eq-scene-icon">${SCENE_ICONS[s.iconKey]}</span>
+        <span class="fn-eq-scene-text">
+          <span class="fn-eq-scene-name">${s.name}</span>
+          <span class="fn-eq-scene-tag">${s.tagline}</span>
+        </span>
+      </button>
+    `,
+  ).join('');
+
   const presetButtons = EQ_PRESETS.map(
     (p) => `<button type="button" class="fn-eq-preset-btn" data-eq-preset="${p.id}">${p.name}</button>`,
   ).join('');
@@ -73,11 +87,19 @@ export function renderEqPanelMarkup(): string {
         </label>
       </div>
       <div class="fn-eq-actions">
+        <button type="button" class="fn-eq-pill-btn fn-eq-ab-btn" data-eq-ab title="按住实时切换原声，松手恢复音效">${BRIDGE_ICONS.abCompare}<span data-eq-ab-label>按住听原声</span></button>
         <button type="button" class="fn-eq-pill-btn" data-eq-reset>重置</button>
         <button type="button" class="fn-eq-pill-btn" data-eq-close>收起</button>
       </div>
     </div>
-    <div class="fn-eq-presets">${presetButtons}</div>
+    <div class="fn-eq-section">
+      <div class="fn-eq-section-label">一键快捷音效 · 秒感魅力</div>
+      <div class="fn-eq-scenes">${sceneCards}</div>
+    </div>
+    <div class="fn-eq-section">
+      <div class="fn-eq-section-label">专业 EQ 预设与 10 段精调</div>
+      <div class="fn-eq-presets">${presetButtons}</div>
+    </div>
     <div class="fn-eq-bands">${bandColumns}</div>
     <div class="fn-eq-extras">
       <label class="fn-eq-extra-row" style="cursor:pointer">
@@ -96,6 +118,25 @@ export function renderEqPanelMarkup(): string {
         <span>立体声场</span>
         <input type="range" min="0" max="100" step="5" value="50" data-eq-stereo />
       </div>
+      <div class="fn-eq-extra-row">
+        <span class="fn-eq-extra-label-group">
+          <span>空间混响</span>
+          <button type="button" class="fn-eq-reverb-room-btn" data-eq-reverb-room title="点击切换混响房间类型">关闭</button>
+        </span>
+        <input type="range" min="0" max="100" step="5" value="0" data-eq-reverb />
+      </div>
+      <div class="fn-eq-extra-row">
+        <span>胆机暖声</span>
+        <input type="range" min="0" max="100" step="5" value="0" data-eq-warmth />
+      </div>
+      <label class="fn-eq-extra-row" style="cursor:pointer">
+        <span>3D 环绕</span>
+        <input type="checkbox" data-eq-surround3d />
+      </label>
+      <label class="fn-eq-extra-row" style="cursor:pointer">
+        <span>K 歌消人声</span>
+        <input type="checkbox" data-eq-vocal-remover />
+      </label>
     </div>
   `;
 }
@@ -108,12 +149,34 @@ export function syncEqPanelState(eqPanel: HTMLElement, effects: AudioEffectsConf
   const fadeInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-fade]');
   const vocalInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-vocal]');
   const stereoInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-stereo]');
+  const reverbInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-reverb]');
+  const warmthInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-warmth]');
+  const surround3dInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-surround3d]');
+  const vocalRemoverInput = eqPanel.querySelector<HTMLInputElement>('[data-eq-vocal-remover]');
+  const reverbRoomBtn = eqPanel.querySelector<HTMLButtonElement>('[data-eq-reverb-room]');
+  const abBtn = eqPanel.querySelector<HTMLButtonElement>('[data-eq-ab]');
 
   if (enabledInput) enabledInput.checked = effects.enabled;
   if (loudnessInput) loudnessInput.checked = effects.loudnessNormalization;
   if (fadeInput) fadeInput.checked = effects.smoothFade;
   if (vocalInput) vocalInput.value = String(effects.vocalEnhancement);
   if (stereoInput) stereoInput.value = String(effects.stereoWidth);
+  if (reverbInput) reverbInput.value = String(effects.reverbAmount);
+  if (warmthInput) warmthInput.value = String(effects.tubeWarmth);
+  if (surround3dInput) surround3dInput.checked = effects.surround3d;
+  if (vocalRemoverInput) vocalRemoverInput.checked = effects.vocalRemover;
+  if (abBtn) abBtn.disabled = !effects.enabled;
+
+  if (reverbRoomBtn) {
+    const roomDef = REVERB_ROOMS.find((r) => r.id === effects.reverbRoom) ?? REVERB_ROOMS[0];
+    reverbRoomBtn.textContent = roomDef.shortName;
+    reverbRoomBtn.classList.toggle('is-active', effects.reverbRoom !== 'off');
+  }
+
+  const sceneCards = eqPanel.querySelectorAll<HTMLButtonElement>('[data-eq-scene]');
+  for (const card of sceneCards) {
+    card.classList.toggle('is-active', effects.enabled && card.dataset.eqScene === effects.scene);
+  }
 
   const presetButtons = eqPanel.querySelectorAll<HTMLButtonElement>('[data-eq-preset]');
   for (const btn of presetButtons) {

@@ -1,14 +1,27 @@
-import { EQ_BAND_FREQUENCIES, type AudioEffectsConfig } from '../shared/audioEffects';
+import {
+  EQ_BAND_FREQUENCIES,
+  hasActiveMagicEffects,
+  type AudioEffectsConfig,
+} from '../shared/audioEffects';
+import {
+  createMagicDspStage,
+  stopMagicDspLfo,
+  syncMagicDspParameters,
+  type MagicDspStage,
+} from './audioMagicDsp';
 
 export interface DspSubChain {
   entry: AudioNode;
   exit: AudioNode;
   eqFilters: BiquadFilterNode[];
   vocalFilter: BiquadFilterNode;
+  stereoMerger: ChannelMergerNode;
   stereoLeftDirect: GainNode;
   stereoRightDirect: GainNode;
   stereoLeftToRight: GainNode;
   stereoRightToLeft: GainNode;
+  magic: MagicDspStage | null;
+  magicConnected: boolean;
   compressor: DynamicsCompressorNode;
 }
 
@@ -135,10 +148,13 @@ function createDspSubChain(
     exit: compressor,
     eqFilters,
     vocalFilter,
+    stereoMerger,
     stereoLeftDirect,
     stereoRightDirect,
     stereoLeftToRight,
     stereoRightToLeft,
+    magic: null,
+    magicConnected: false,
     compressor,
   };
 }
@@ -198,6 +214,9 @@ export function syncAudioChainParameters(
   const wire = (src: AudioNode, dst: AudioNode) => connectRaw(origConnect, src, dst);
 
   if (!config.enabled) {
+    if (chain.dsp?.magic) {
+      stopMagicDspLfo(chain.dsp.magic);
+    }
     if (chain.dspConnected) {
       chain.inputGain.disconnect();
       chain.dsp?.exit.disconnect();
@@ -228,19 +247,47 @@ export function syncAudioChainParameters(
   // 2. 人声增强（0..100 -> 0..+7dB @ 2.8kHz）
   setParamSmooth(dsp.vocalFilter.gain, (config.vocalEnhancement / 100) * 7, now);
 
-  // 3. 立体声场扩展（Mid/Side 恒定响度）
-  const widthFactor =
-    config.stereoWidth <= 50
-      ? config.stereoWidth / 50
-      : 1 + ((config.stereoWidth - 50) / 50) * 0.6;
-  const directVal = (1 + widthFactor) / 2;
-  const crossVal = (1 - widthFactor) / 2;
+  // 3. 立体声场扩展（Mid/Side 恒定响度，开启 K 歌消人声时对中置原唱做反相抵消）
+  let directVal: number;
+  let crossVal: number;
+  if (config.vocalRemover) {
+    directVal = 0.85;
+    crossVal = -0.85;
+  } else {
+    const widthFactor =
+      config.stereoWidth <= 50
+        ? config.stereoWidth / 50
+        : 1 + ((config.stereoWidth - 50) / 50) * 0.6;
+    directVal = (1 + widthFactor) / 2;
+    crossVal = (1 - widthFactor) / 2;
+  }
   setParamSmooth(dsp.stereoLeftDirect.gain, directVal, now);
   setParamSmooth(dsp.stereoRightDirect.gain, directVal, now);
   setParamSmooth(dsp.stereoLeftToRight.gain, crossVal, now);
   setParamSmooth(dsp.stereoRightToLeft.gain, crossVal, now);
 
-  // 4. 响度均衡（DynamicsCompressorNode）
+  // 4. 扩展声学特效子链（胆机暖声 / 空间混响 / 3D 环绕，按需懒插拔，未开启零额外节点）
+  const needMagic = hasActiveMagicEffects(config);
+  if (needMagic) {
+    if (!dsp.magic) {
+      dsp.magic = createMagicDspStage(chain.ctx, internalNodes, origConnect);
+    }
+    if (!dsp.magicConnected) {
+      dsp.stereoMerger.disconnect();
+      wire(dsp.stereoMerger, dsp.magic.entry);
+      wire(dsp.magic.exit, dsp.compressor);
+      dsp.magicConnected = true;
+    }
+    syncMagicDspParameters(chain.ctx, dsp.magic, config, internalNodes, origConnect);
+  } else if (dsp.magicConnected) {
+    stopMagicDspLfo(dsp.magic);
+    dsp.stereoMerger.disconnect();
+    dsp.magic?.exit.disconnect();
+    wire(dsp.stereoMerger, dsp.compressor);
+    dsp.magicConnected = false;
+  }
+
+  // 5. 响度均衡（DynamicsCompressorNode）
   const normEnabled = config.loudnessNormalization;
   setParamSmooth(dsp.compressor.threshold, normEnabled ? -18 : 0, now);
   setParamSmooth(dsp.compressor.knee, normEnabled ? 24 : 0, now);

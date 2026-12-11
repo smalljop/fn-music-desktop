@@ -25,6 +25,7 @@ export class AudioEffectsEngine {
   private hookInstalled = false;
   private fadeOutTimer: ReturnType<typeof setTimeout> | null = null;
   private fadeResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private bypassPreview = false;
 
   constructor(initialConfig: Partial<AudioEffectsConfig> | null | undefined) {
     this.config = sanitizeAudioEffectsConfig(initialConfig);
@@ -153,14 +154,38 @@ export class AudioEffectsEngine {
 
   applyConfig(next: Partial<AudioEffectsConfig>): AudioEffectsConfig {
     this.config = sanitizeAudioEffectsConfig(next);
+    this.bypassPreview = false;
+    this.syncAllChains();
+    return this.getConfig();
+  }
+
+  /**
+   * 瞬时 A/B 原声对比预览：不修改持久化配置，仅临时旁路 DSP 链
+   */
+  setBypassPreview(bypass: boolean): void {
+    const nextBypass = Boolean(bypass);
+    if (this.bypassPreview === nextBypass) return;
+    this.bypassPreview = nextBypass;
+    this.syncAllChains();
+  }
+
+  isBypassPreview(): boolean {
+    return this.bypassPreview;
+  }
+
+  private getEffectiveConfig(): AudioEffectsConfig {
+    return this.bypassPreview ? { ...this.config, enabled: false } : this.config;
+  }
+
+  private syncAllChains(): void {
+    const effective = this.getEffectiveConfig();
     for (const [ctx, chain] of this.chains) {
       if (ctx.state === 'closed') {
         this.chains.delete(ctx);
         continue;
       }
-      syncAudioChainParameters(chain, this.config, this.internalNodes, this.origConnect);
+      syncAudioChainParameters(chain, effective, this.internalNodes, this.origConnect);
     }
-    return this.getConfig();
   }
 
   fadeIn(): void {
@@ -272,7 +297,7 @@ export class AudioEffectsEngine {
       };
       ctx.addEventListener('statechange', onStateChange);
     }
-    syncAudioChainParameters(chain, this.config, this.internalNodes, this.origConnect);
+    syncAudioChainParameters(chain, this.getEffectiveConfig(), this.internalNodes, this.origConnect);
     return chain;
   }
 }

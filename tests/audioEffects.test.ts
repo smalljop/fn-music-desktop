@@ -6,9 +6,14 @@ import {
   EQ_MAX_GAIN_DB,
   EQ_MIN_GAIN_DB,
   EQ_PRESETS,
+  QUICK_SOUND_SCENES,
+  REVERB_ROOMS,
+  applyQuickSoundScene,
+  areAudioEffectsEqual,
   clampEqGain,
   createDefaultAudioEffectsConfig,
   getPresetBands,
+  hasActiveMagicEffects,
   sanitizeAudioEffectsConfig,
 } from '../src/shared/audioEffects';
 import { SPECTRUM_BAR_COUNT } from '../src/shared/constants';
@@ -32,6 +37,10 @@ function createMockParam(initial = 0) {
 function createMockAudioContext(options: { silent?: boolean; state?: AudioContextState } = {}) {
   const createdFilters: Array<{ type: string; frequency: ReturnType<typeof createMockParam>; Q: ReturnType<typeof createMockParam>; gain: ReturnType<typeof createMockParam>; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
   const createdGains: Array<{ gain: ReturnType<typeof createMockParam>; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+  const createdShapers: Array<{ curve: Float32Array | null; oversample: string; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+  const createdConvolvers: Array<{ buffer: unknown; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; setBufferSpy: ReturnType<typeof vi.fn> }> = [];
+  const createdPanners: Array<{ pan: ReturnType<typeof createMockParam>; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
+  const createdOscillators: Array<{ type: string; frequency: ReturnType<typeof createMockParam>; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
   const compressor = {
     threshold: createMockParam(0),
     knee: createMockParam(0),
@@ -59,6 +68,7 @@ function createMockAudioContext(options: { silent?: boolean; state?: AudioContex
   const stateListeners = new Set<() => void>();
   const ctx = {
     state: options.state ?? ('running' as AudioContextState),
+    sampleRate: 44100,
     currentTime: 10,
     destination: { kind: 'destination' },
     resume,
@@ -91,11 +101,73 @@ function createMockAudioContext(options: { silent?: boolean; state?: AudioContex
     }),
     createChannelSplitter: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
     createChannelMerger: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
+    createBuffer: vi.fn((channels: number, length: number, sampleRate: number) => {
+      const channelArrays = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        getChannelData: (ch: number) => channelArrays[ch],
+      };
+    }),
+    createWaveShaper: vi.fn(() => {
+      const node = { curve: null as Float32Array | null, oversample: 'none', connect: vi.fn(), disconnect: vi.fn() };
+      createdShapers.push(node);
+      return node;
+    }),
+    createConvolver: vi.fn(() => {
+      let currentBuffer: unknown = null;
+      const setBufferSpy = vi.fn((val: unknown) => {
+        currentBuffer = val;
+      });
+      const node = {
+        get buffer() {
+          return currentBuffer;
+        },
+        set buffer(val: unknown) {
+          setBufferSpy(val);
+        },
+        setBufferSpy,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      };
+      createdConvolvers.push(node);
+      return node;
+    }),
+    createStereoPanner: vi.fn(() => {
+      const node = { pan: createMockParam(0), connect: vi.fn(), disconnect: vi.fn() };
+      createdPanners.push(node);
+      return node;
+    }),
+    createOscillator: vi.fn(() => {
+      const node = {
+        type: 'sine',
+        frequency: createMockParam(440),
+        start: vi.fn(),
+        stop: vi.fn(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      };
+      createdOscillators.push(node);
+      return node;
+    }),
     createDynamicsCompressor: vi.fn(() => compressor),
     createAnalyser: vi.fn(() => analyser),
   };
 
-  return { ctx: ctx as unknown as AudioContext, createdFilters, createdGains, compressor, analyser, resume, emitClosed: ctx.emitClosed };
+  return {
+    ctx: ctx as unknown as AudioContext,
+    createdFilters,
+    createdGains,
+    createdShapers,
+    createdConvolvers,
+    createdPanners,
+    createdOscillators,
+    compressor,
+    analyser,
+    resume,
+    emitClosed: ctx.emitClosed,
+  };
 }
 
 describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
@@ -375,5 +447,131 @@ describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
         value: origAudioNode,
       });
     }
+  });
+
+  it('内置 8 个小白快捷音效场景合法且 applyQuickSoundScene 保留 smoothFade', () => {
+    expect(QUICK_SOUND_SCENES).toHaveLength(8);
+    expect(REVERB_ROOMS).toHaveLength(4);
+    for (const scene of QUICK_SOUND_SCENES) {
+      expect(scene.config.bands).toHaveLength(10);
+      for (const db of scene.config.bands) {
+        expect(db).toBeGreaterThanOrEqual(EQ_MIN_GAIN_DB);
+        expect(db).toBeLessThanOrEqual(EQ_MAX_GAIN_DB);
+      }
+    }
+
+    const base = { ...createDefaultAudioEffectsConfig(), smoothFade: false };
+    const applied = applyQuickSoundScene(base, 'livehouse');
+    expect(applied.enabled).toBe(true);
+    expect(applied.smoothFade).toBe(false);
+    expect(applied.scene).toBe('livehouse');
+    expect(applied.reverbRoom).toBe('livehouse');
+    expect(applied.reverbAmount).toBe(42);
+    expect(hasActiveMagicEffects(applied)).toBe(true);
+  });
+
+  it('规范化与等值判断正确处理空间混响、胆机暖声、3D 环绕与 K 歌消人声字段', () => {
+    const sanitized = sanitizeAudioEffectsConfig({
+      scene: 'invalid-scene' as never,
+      reverbRoom: 'bad-room' as never,
+      reverbAmount: 180,
+      tubeWarmth: -20,
+      surround3d: true,
+      vocalRemover: true,
+    });
+
+    expect(sanitized.scene).toBe('none');
+    expect(sanitized.reverbRoom).toBe('off');
+    expect(sanitized.reverbAmount).toBe(100);
+    expect(sanitized.tubeWarmth).toBe(0);
+    expect(sanitized.surround3d).toBe(true);
+    expect(sanitized.vocalRemover).toBe(true);
+
+    const cloned = sanitizeAudioEffectsConfig(sanitized);
+    expect(areAudioEffectsEqual(sanitized, cloned)).toBe(true);
+    expect(areAudioEffectsEqual(sanitized, { ...cloned, tubeWarmth: 25 })).toBe(false);
+  });
+
+  it('扩展声学节点按需懒创建、拖动混响强度不重建脉冲缓冲且关闭时停止 3D LFO', () => {
+    const engine = new AudioEffectsEngine(createDefaultAudioEffectsConfig());
+    const {
+      ctx,
+      createdShapers,
+      createdConvolvers,
+      createdPanners,
+      createdOscillators,
+    } = createMockAudioContext();
+
+    engine.registerContext(ctx);
+    // 默认未启用音效不创建任何扩展声学节点
+    expect(createdShapers).toHaveLength(0);
+    expect(createdConvolvers).toHaveLength(0);
+    expect(createdPanners).toHaveLength(0);
+
+    // 切换到 3D 环绕场景后懒创建暖声/混响/声像与 LFO 节点
+    const surroundConfig = applyQuickSoundScene(engine.getConfig(), 'surround3d');
+    engine.applyConfig(surroundConfig);
+    expect(createdShapers).toHaveLength(1);
+    expect(createdShapers[0].curve).not.toBeNull();
+    expect(createdConvolvers).toHaveLength(1);
+    expect(createdConvolvers[0].setBufferSpy).toHaveBeenCalledTimes(1);
+    expect(createdPanners).toHaveLength(1);
+    expect(createdOscillators).toHaveLength(1);
+    expect(createdOscillators[0].start).toHaveBeenCalledTimes(1);
+
+    // 仅调整同一房间的混响强度，不应重复设置 convolver.buffer（避免爆音）
+    engine.applyConfig({ ...surroundConfig, reverbAmount: 65 });
+    expect(createdConvolvers[0].setBufferSpy).toHaveBeenCalledTimes(1);
+
+    // 切回纯原声预设后停止 LFO 并断开扩展子链
+    engine.applyConfig({
+      ...createDefaultAudioEffectsConfig(),
+      enabled: true,
+      preset: 'flat',
+    });
+    expect(createdOscillators[0].stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('开启 K 歌消人声时切换 Mid/Side 矩阵至反相抵消系数', () => {
+    const engine = new AudioEffectsEngine(createDefaultAudioEffectsConfig());
+    const { ctx, createdGains } = createMockAudioContext();
+    engine.registerContext(ctx);
+
+    engine.applyConfig(applyQuickSoundScene(engine.getConfig(), 'karaoke'));
+    const [, , leftDirect, rightDirect, leftToRight, rightToLeft] = createdGains;
+    expect(leftDirect.gain.value).toBeCloseTo(0.85, 4);
+    expect(rightDirect.gain.value).toBeCloseTo(0.85, 4);
+    expect(leftToRight.gain.value).toBeCloseTo(-0.85, 4);
+    expect(rightToLeft.gain.value).toBeCloseTo(-0.85, 4);
+  });
+
+  it('setBypassPreview 支持瞬时 A/B 原声对比直通且不修改持久化配置', () => {
+    const initial = applyQuickSoundScene(createDefaultAudioEffectsConfig(), 'subwoofer');
+    const engine = new AudioEffectsEngine(initial);
+    const { ctx, createdGains } = createMockAudioContext();
+    engine.registerContext(ctx);
+
+    const [inputGain, fadeGain] = createdGains;
+    inputGain.connect.mockClear();
+    inputGain.disconnect.mockClear();
+
+    // 按住听原声：临时旁路 DSP 直连 fadeGain，配置对象本身保持不变
+    engine.setBypassPreview(true);
+    expect(engine.isBypassPreview()).toBe(true);
+    expect(engine.getConfig().enabled).toBe(true);
+    expect(engine.getConfig().scene).toBe('subwoofer');
+    expect(inputGain.disconnect).toHaveBeenCalledTimes(1);
+    expect(inputGain.connect).toHaveBeenCalledWith(fadeGain);
+
+    // 松手恢复音效：重新接回 DSP 子链
+    inputGain.connect.mockClear();
+    engine.setBypassPreview(false);
+    expect(engine.isBypassPreview()).toBe(false);
+    expect(inputGain.connect).toHaveBeenCalled();
+
+    // 对比期间切换其他配置自动复位旁路态
+    engine.setBypassPreview(true);
+    engine.applyConfig(applyQuickSoundScene(engine.getConfig(), 'crystalHifi'));
+    expect(engine.isBypassPreview()).toBe(false);
   });
 });
