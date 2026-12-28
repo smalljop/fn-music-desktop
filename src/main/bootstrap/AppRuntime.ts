@@ -1,5 +1,7 @@
-import { app } from 'electron';
+import { join } from 'node:path';
+import { app, powerMonitor } from 'electron';
 import { resolveAppDisplayName } from '../../shared/branding';
+import { PROTOCOL_SCHEME, parseProtocolUrl } from '../../shared/protocol';
 import type { ShortcutMap } from '../../shared/shortcuts';
 import type { ConfigStore } from '../config/ConfigStore';
 import { registerIpcHandlers } from '../ipc/registerIpc';
@@ -8,14 +10,22 @@ import { probeNasEndpoints } from '../network/NetworkService';
 import { UpdateService } from '../network/UpdateService';
 import { PlaybackStore } from '../state/PlaybackStore';
 import { SleepTimerService } from '../state/SleepTimerService';
+import { ListeningStatsStore } from '../stats/ListeningStatsStore';
 import { CustomIconService } from '../system/CustomIconService';
 import { DockController } from '../system/DockController';
+import { LocalApiServer } from '../system/LocalApiServer';
 import { type AppMenuCallbacks, setupApplicationMenu } from '../system/MenuController';
+import { MicActivityMonitor } from '../system/MicActivityMonitor';
+import { PosterExportService } from '../system/PosterExportService';
 import { ShortcutManager } from '../system/ShortcutManager';
 import { TrayController } from '../system/TrayController';
+import { executeAutomationAction } from '../system/automationExecutor';
+import { HudWindow } from '../windows/HudWindow';
 import { LyricsWindow } from '../windows/LyricsWindow';
 import { MainWindow, shouldThrottleMainWindowBackground } from '../windows/MainWindow';
 import { MiniPlayerWindow } from '../windows/MiniPlayerWindow';
+import { NotchWindow } from '../windows/NotchWindow';
+import { PosterWindow } from '../windows/PosterWindow';
 import { SettingsWindow } from '../windows/SettingsWindow';
 import { TrayPopoverWindow } from '../windows/TrayPopoverWindow';
 import {
@@ -31,10 +41,17 @@ export class AppRuntime {
   private readonly playbackStore = new PlaybackStore();
   private readonly onlineLyricService = new OnlineLyricService();
   private readonly updateService = new UpdateService();
+  private readonly posterExportService = new PosterExportService();
+  private readonly listeningStatsStore: ListeningStatsStore;
+  private readonly micActivityMonitor: MicActivityMonitor;
+  private readonly localApiServer: LocalApiServer;
   private readonly customIconService: CustomIconService;
   private readonly mainWindow: MainWindow;
   private readonly lyricsWindow: LyricsWindow;
   private readonly settingsWindow: SettingsWindow;
+  private readonly posterWindow: PosterWindow;
+  private readonly notchWindow: NotchWindow;
+  private readonly hudWindow: HudWindow;
   private readonly menuCallbacks: AppMenuCallbacks;
   private readonly sleepTimerService: SleepTimerService;
   private readonly popoverWindow: TrayPopoverWindow;
@@ -44,13 +61,33 @@ export class AppRuntime {
   private readonly shortcutManager: ShortcutManager;
   private sessionController: SessionController | null = null;
   private lastSentSpectrumActive = false;
+  private lastNotifiedTrackKey = '';
+  private pendingProtocolUrl: string | null = null;
+  private appReady = false;
   private isQuitting = false;
   private gpuRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private audioResumeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly configStore: ConfigStore) {
     const initialConfig = configStore.get();
+    this.listeningStatsStore = new ListeningStatsStore(
+      join(app.getPath('userData'), 'listening-stats.json'),
+    );
+    this.listeningStatsStore.setEnabled(initialConfig.listeningStatsEnabled);
     this.customIconService = new CustomIconService(configStore);
     this.settingsWindow = new SettingsWindow(configStore);
+    this.posterWindow = new PosterWindow(() => {
+      this.posterWindow.broadcastConfig(this.configStore.get(), true);
+      this.posterWindow.broadcastPlaybackState(this.playbackStore.get(), true);
+    });
+    this.notchWindow = new NotchWindow((visible) => {
+      if (visible) {
+        this.notchWindow.broadcastConfig(this.configStore.get(), true);
+        this.notchWindow.broadcastPlaybackState(this.playbackStore.get(), true);
+      }
+      this.syncBridgeOverlayState();
+    });
+    this.hudWindow = new HudWindow();
     this.mainWindow = new MainWindow(configStore, (visible) => {
       this.syncMainWindowThrottling();
       if (visible) {
@@ -142,6 +179,23 @@ export class AppRuntime {
       },
       onQuit: () => this.quitApp(),
     };
+
+    this.micActivityMonitor = new MicActivityMonitor({
+      onAutoPause: () => this.mainWindow.sendPlayerCommand('pause'),
+      onAutoResume: () => this.mainWindow.sendPlayerCommand('play'),
+    });
+
+    this.localApiServer = new LocalApiServer({
+      getPlaybackState: () => this.playbackStore.get(),
+      getConfig: () => this.configStore.get(),
+      executeAction: (action) =>
+        executeAutomationAction(action, {
+          configStore: this.configStore,
+          mainWindow: this.mainWindow,
+          miniPlayerWindow: this.miniPlayerWindow,
+          settingsWindow: this.settingsWindow,
+        }),
+    });
   }
 
   start(): void {
@@ -157,14 +211,22 @@ export class AppRuntime {
       configStore: this.configStore,
       playbackStore: this.playbackStore,
       sleepTimerService: this.sleepTimerService,
+      listeningStatsStore: this.listeningStatsStore,
       onlineLyricService: this.onlineLyricService,
       updateService: this.updateService,
       customIconService: this.customIconService,
+      posterExportService: this.posterExportService,
       shortcutManager: this.shortcutManager,
       mainWindow: this.mainWindow,
       miniPlayerWindow: this.miniPlayerWindow,
+      posterWindow: this.posterWindow,
       settingsWindow: this.settingsWindow,
       popoverWindow: this.popoverWindow,
+      onSpectrumBars: (bars) => this.notchWindow.broadcastSpectrum(bars),
+      onNotchHoverChanged: (expanded) => {
+        this.notchWindow.setHoverExpanded(expanded);
+        this.syncBridgeOverlayState();
+      },
       onClearSessionData: () => this.clearSessionData(),
       onQuitApp: () => this.quitApp(),
     });
@@ -184,9 +246,35 @@ export class AppRuntime {
     const current = this.configStore.get();
     this.shortcutManager.registerAll(current.shortcuts);
     this.applyAutostart(current.autostart);
+    this.micActivityMonitor.configure(current.pauseOnMicActive, current.resumeAfterMicIdle);
+    this.localApiServer.sync(current.localApiEnabled, current.localApiPort);
     if (current.desktopLyricsEnabled) {
       this.lyricsWindow.applyConfig(current);
     }
+    if (current.notchPlayerEnabled) {
+      this.notchWindow.setEnabled(true);
+    }
+
+    if (app.isPackaged) {
+      app.setAsDefaultProtocolClient(PROTOCOL_SCHEME);
+    }
+    this.appReady = true;
+    if (this.pendingProtocolUrl) {
+      const urlToRun = this.pendingProtocolUrl;
+      this.pendingProtocolUrl = null;
+      this.handleProtocolUrl(urlToRun);
+    }
+
+    // 系统从休眠唤醒后，等待 CoreAudio 完成输出设备重枚举并主动重同步音频输出路由
+    powerMonitor.on('resume', () => {
+      if (this.isQuitting) return;
+      if (this.audioResumeTimer) clearTimeout(this.audioResumeTimer);
+      this.audioResumeTimer = setTimeout(() => {
+        this.audioResumeTimer = null;
+        if (this.isQuitting) return;
+        this.mainWindow.sendPlayerCommand('resyncAudioOutput');
+      }, 400);
+    });
   }
 
   private bindStoreSubscriptions(): void {
@@ -201,6 +289,36 @@ export class AppRuntime {
       this.settingsWindow.broadcastConfig(nextConfig);
       this.popoverWindow.broadcastConfig(nextConfig);
       this.miniPlayerWindow.broadcastConfig(nextConfig);
+      this.notchWindow.broadcastConfig(nextConfig);
+      this.posterWindow.broadcastConfig(nextConfig);
+
+      if (nextConfig.miniPlayerSkin !== prevConfig.miniPlayerSkin) {
+        this.miniPlayerWindow.syncSkinSize(nextConfig.miniPlayerSkin);
+      }
+      if (nextConfig.notchPlayerEnabled !== prevConfig.notchPlayerEnabled) {
+        this.notchWindow.setEnabled(nextConfig.notchPlayerEnabled);
+      }
+      if (!nextConfig.trackChangeHudEnabled && prevConfig.trackChangeHudEnabled) {
+        this.hudWindow.hide();
+      }
+      if (
+        nextConfig.pauseOnMicActive !== prevConfig.pauseOnMicActive ||
+        nextConfig.resumeAfterMicIdle !== prevConfig.resumeAfterMicIdle
+      ) {
+        this.micActivityMonitor.configure(
+          nextConfig.pauseOnMicActive,
+          nextConfig.resumeAfterMicIdle,
+        );
+      }
+      if (nextConfig.listeningStatsEnabled !== prevConfig.listeningStatsEnabled) {
+        this.listeningStatsStore.setEnabled(nextConfig.listeningStatsEnabled);
+      }
+      if (
+        nextConfig.localApiEnabled !== prevConfig.localApiEnabled ||
+        nextConfig.localApiPort !== prevConfig.localApiPort
+      ) {
+        this.localApiServer.sync(nextConfig.localApiEnabled, nextConfig.localApiPort);
+      }
 
       const overlayChanged =
         nextConfig.showTrayLyric !== prevConfig.showTrayLyric ||
@@ -248,11 +366,32 @@ export class AppRuntime {
     this.playbackStore.subscribe((nextState) => {
       this.syncMainWindowThrottling(nextState.isPlaying);
       this.sleepTimerService.onPlaybackState(nextState);
+      this.listeningStatsStore.onPlaybackState(nextState);
+      this.micActivityMonitor.onPlaybackStateChanged(nextState.isPlaying);
       this.lyricsWindow.broadcastPlaybackState(nextState);
       this.popoverWindow.broadcastPlaybackState(nextState);
       this.miniPlayerWindow.broadcastPlaybackState(nextState);
+      this.notchWindow.broadcastPlaybackState(nextState);
+      this.posterWindow.broadcastPlaybackState(nextState);
       this.trayController.updatePlaybackState(nextState);
       this.dockController.updatePlaybackState(nextState);
+
+      const cleanTitle = nextState.title.trim();
+      const trackKey = cleanTitle ? `${cleanTitle}::${nextState.artist.trim()}` : '';
+      if (trackKey && trackKey !== this.lastNotifiedTrackKey) {
+        const hadPrevTrack = Boolean(this.lastNotifiedTrackKey);
+        this.lastNotifiedTrackKey = trackKey;
+        if (
+          hadPrevTrack &&
+          nextState.isPlaying &&
+          this.configStore.get().trackChangeHudEnabled &&
+          !this.mainWindow.isFocused() &&
+          !this.popoverWindow.isVisible() &&
+          !this.notchWindow.isExpanded()
+        ) {
+          this.hudWindow.notifyTrackChange(nextState);
+        }
+      }
     });
 
     this.sleepTimerService.subscribe((timerState) => {
@@ -267,9 +406,19 @@ export class AppRuntime {
       this.mainWindow.showAndFocus();
     });
 
+    app.on('open-url', (event, url) => {
+      event.preventDefault();
+      if (!this.appReady) {
+        this.pendingProtocolUrl = url;
+        return;
+      }
+      this.handleProtocolUrl(url);
+    });
+
     app.on('before-quit', () => {
       this.markAllQuitting();
       this.configStore.flushSync();
+      this.listeningStatsStore.flushSync();
       void this.sessionController?.flushCookies();
     });
 
@@ -294,6 +443,9 @@ export class AppRuntime {
         this.lyricsWindow.invalidateIfVisible();
         this.popoverWindow.invalidateIfVisible();
         this.miniPlayerWindow.invalidateIfVisible();
+        this.notchWindow.invalidateIfVisible();
+        this.hudWindow.invalidateIfVisible();
+        this.posterWindow.invalidateIfVisible();
       }, 150);
     });
 
@@ -312,7 +464,10 @@ export class AppRuntime {
   }
 
   private syncBridgeOverlayState(force = false): void {
-    const spectrumActive = this.popoverWindow.isVisible() || this.miniPlayerWindow.isVisible();
+    const spectrumActive =
+      this.popoverWindow.isVisible() ||
+      this.miniPlayerWindow.isVisible() ||
+      this.notchWindow.isExpanded();
     const spectrumChanged = spectrumActive !== this.lastSentSpectrumActive;
     // 主窗口隐藏时跳过无谓的睡眠倒计时/徽章广播；但频谱开关状态变化仍须即时送达以驱动托盘/迷你窗频谱
     if (!force && !this.mainWindow.isVisible() && !spectrumChanged) {
@@ -360,12 +515,32 @@ export class AppRuntime {
       clearTimeout(this.gpuRecoveryTimer);
       this.gpuRecoveryTimer = null;
     }
+    if (this.audioResumeTimer) {
+      clearTimeout(this.audioResumeTimer);
+      this.audioResumeTimer = null;
+    }
     this.mainWindow.markQuitting();
     this.settingsWindow.markQuitting();
     this.lyricsWindow.markQuitting();
     this.miniPlayerWindow.markQuitting();
     this.popoverWindow.markQuitting();
+    this.notchWindow.markQuitting();
+    this.hudWindow.markQuitting();
+    this.posterWindow.markQuitting();
+    this.micActivityMonitor.dispose();
+    this.localApiServer.stop();
     this.sleepTimerService.dispose();
+  }
+
+  private handleProtocolUrl(rawUrl: string): void {
+    const action = parseProtocolUrl(rawUrl);
+    if (!action) return;
+    executeAutomationAction(action, {
+      configStore: this.configStore,
+      mainWindow: this.mainWindow,
+      miniPlayerWindow: this.miniPlayerWindow,
+      settingsWindow: this.settingsWindow,
+    });
   }
 
   private quitApp(): void {

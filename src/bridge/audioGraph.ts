@@ -1,5 +1,7 @@
 import {
   EQ_BAND_FREQUENCIES,
+  VOCAL_REMOVER_MATRIX_GAIN,
+  computeAutoHeadroomGain,
   hasActiveMagicEffects,
   type AudioEffectsConfig,
 } from '../shared/audioEffects';
@@ -12,7 +14,6 @@ import {
 
 export interface DspSubChain {
   entry: AudioNode;
-  exit: AudioNode;
   eqFilters: BiquadFilterNode[];
   vocalFilter: BiquadFilterNode;
   stereoMerger: ChannelMergerNode;
@@ -23,6 +24,7 @@ export interface DspSubChain {
   magic: MagicDspStage | null;
   magicConnected: boolean;
   compressor: DynamicsCompressorNode;
+  compressorConnected: boolean;
 }
 
 export interface AudioContextChain {
@@ -124,6 +126,12 @@ function createDspSubChain(
   stereoRightToLeft.gain.value = 0;
 
   const compressor = ctx.createDynamicsCompressor();
+  // 立即脱离 Web Audio 默认激进阈值（-24dB / 12:1），避免接入瞬间冲刷听感
+  compressor.threshold.value = -18;
+  compressor.knee.value = 24;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.005;
+  compressor.release.value = 0.2;
   internalNodes.add(compressor);
 
   let cursor: AudioNode = eqFilters[0];
@@ -141,11 +149,9 @@ function createDspSubChain(
   wire(stereoLeftToRight, stereoMerger, 0, 1);
   wire(stereoSplitter, stereoRightToLeft, 1, 0);
   wire(stereoRightToLeft, stereoMerger, 0, 0);
-  wire(stereoMerger, compressor);
 
   return {
     entry: eqFilters[0],
-    exit: compressor,
     eqFilters,
     vocalFilter,
     stereoMerger,
@@ -156,6 +162,7 @@ function createDspSubChain(
     magic: null,
     magicConnected: false,
     compressor,
+    compressorConnected: false,
   };
 }
 
@@ -202,6 +209,48 @@ export function buildAudioContextChain(
   };
 }
 
+function rewireDspTail(
+  chain: AudioContextChain,
+  needMagic: boolean,
+  needCompressor: boolean,
+  wire: (src: AudioNode, dst: AudioNode) => void,
+): void {
+  const { dsp } = chain;
+  if (!dsp) return;
+
+  try {
+    dsp.stereoMerger.disconnect();
+  } catch {
+    // 忽略未连接状态
+  }
+  if (dsp.magic) {
+    try {
+      dsp.magic.exit.disconnect();
+    } catch {
+      // 忽略未连接状态
+    }
+  }
+  try {
+    dsp.compressor.disconnect();
+  } catch {
+    // 忽略未连接状态
+  }
+
+  let tail: AudioNode = dsp.stereoMerger;
+  if (needMagic && dsp.magic) {
+    wire(tail, dsp.magic.entry);
+    tail = dsp.magic.exit;
+  }
+  if (needCompressor) {
+    wire(tail, dsp.compressor);
+    tail = dsp.compressor;
+  }
+  wire(tail, chain.fadeGain);
+
+  dsp.magicConnected = needMagic;
+  dsp.compressorConnected = needCompressor;
+}
+
 /**
  * 将最新音效配置应用至指定 AudioContext 音效链（按 enabled 动态切换直通链 / DSP 子链）
  */
@@ -214,12 +263,23 @@ export function syncAudioChainParameters(
   const wire = (src: AudioNode, dst: AudioNode) => connectRaw(origConnect, src, dst);
 
   if (!config.enabled) {
+    setParamSmooth(chain.inputGain.gain, 1, chain.ctx.currentTime || 0);
     if (chain.dsp?.magic) {
       stopMagicDspLfo(chain.dsp.magic);
     }
     if (chain.dspConnected) {
       chain.inputGain.disconnect();
-      chain.dsp?.exit.disconnect();
+      if (chain.dsp) {
+        try {
+          chain.dsp.stereoMerger.disconnect();
+          chain.dsp.magic?.exit.disconnect();
+          chain.dsp.compressor.disconnect();
+        } catch {
+          // 忽略未连接状态
+        }
+        chain.dsp.magicConnected = false;
+        chain.dsp.compressorConnected = false;
+      }
       wire(chain.inputGain, chain.fadeGain);
       chain.dspConnected = false;
     }
@@ -229,15 +289,19 @@ export function syncAudioChainParameters(
   if (!chain.dsp) {
     chain.dsp = createDspSubChain(chain.ctx, internalNodes, origConnect);
   }
+  let needRewireTail = false;
   if (!chain.dspConnected) {
     chain.inputGain.disconnect();
     wire(chain.inputGain, chain.dsp.entry);
-    wire(chain.dsp.exit, chain.fadeGain);
     chain.dspConnected = true;
+    needRewireTail = true;
   }
 
   const now = chain.ctx.currentTime || 0;
   const { dsp } = chain;
+
+  // 0. 自动前级防削波余量衰减
+  setParamSmooth(chain.inputGain.gain, computeAutoHeadroomGain(config), now);
 
   // 1. 10 段参量 EQ
   for (let i = 0; i < dsp.eqFilters.length; i++) {
@@ -251,8 +315,8 @@ export function syncAudioChainParameters(
   let directVal: number;
   let crossVal: number;
   if (config.vocalRemover) {
-    directVal = 0.85;
-    crossVal = -0.85;
+    directVal = VOCAL_REMOVER_MATRIX_GAIN;
+    crossVal = -VOCAL_REMOVER_MATRIX_GAIN;
   } else {
     const widthFactor =
       config.stereoWidth <= 50
@@ -266,32 +330,29 @@ export function syncAudioChainParameters(
   setParamSmooth(dsp.stereoLeftToRight.gain, crossVal, now);
   setParamSmooth(dsp.stereoRightToLeft.gain, crossVal, now);
 
-  // 4. 扩展声学特效子链（胆机暖声 / 空间混响 / 3D 环绕，按需懒插拔，未开启零额外节点）
+  // 4 & 5. 扩展声学特效子链与响度均衡器（双双按需懒插拔，未开启响度均衡时完全旁路压缩器）
   const needMagic = hasActiveMagicEffects(config);
-  if (needMagic) {
-    if (!dsp.magic) {
-      dsp.magic = createMagicDspStage(chain.ctx, internalNodes, origConnect);
-    }
-    if (!dsp.magicConnected) {
-      dsp.stereoMerger.disconnect();
-      wire(dsp.stereoMerger, dsp.magic.entry);
-      wire(dsp.magic.exit, dsp.compressor);
-      dsp.magicConnected = true;
-    }
-    syncMagicDspParameters(chain.ctx, dsp.magic, config, internalNodes, origConnect);
-  } else if (dsp.magicConnected) {
+  const needCompressor = config.loudnessNormalization;
+
+  if (needMagic && !dsp.magic) {
+    dsp.magic = createMagicDspStage(chain.ctx, internalNodes, origConnect);
+  } else if (!needMagic && dsp.magic) {
     stopMagicDspLfo(dsp.magic);
-    dsp.stereoMerger.disconnect();
-    dsp.magic?.exit.disconnect();
-    wire(dsp.stereoMerger, dsp.compressor);
-    dsp.magicConnected = false;
   }
 
-  // 5. 响度均衡（DynamicsCompressorNode）
-  const normEnabled = config.loudnessNormalization;
-  setParamSmooth(dsp.compressor.threshold, normEnabled ? -18 : 0, now);
-  setParamSmooth(dsp.compressor.knee, normEnabled ? 24 : 0, now);
-  setParamSmooth(dsp.compressor.ratio, normEnabled ? 4 : 1, now);
-  setParamSmooth(dsp.compressor.attack, 0.005, now);
-  setParamSmooth(dsp.compressor.release, 0.2, now);
+  if (needRewireTail || needMagic !== dsp.magicConnected || needCompressor !== dsp.compressorConnected) {
+    rewireDspTail(chain, needMagic, needCompressor, wire);
+  }
+
+  if (needMagic && dsp.magic) {
+    syncMagicDspParameters(chain.ctx, dsp.magic, config, internalNodes, origConnect);
+  }
+
+  if (needCompressor) {
+    setParamSmooth(dsp.compressor.threshold, -18, now);
+    setParamSmooth(dsp.compressor.knee, 24, now);
+    setParamSmooth(dsp.compressor.ratio, 4, now);
+    setParamSmooth(dsp.compressor.attack, 0.005, now);
+    setParamSmooth(dsp.compressor.release, 0.2, now);
+  }
 }

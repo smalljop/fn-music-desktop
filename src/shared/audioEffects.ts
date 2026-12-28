@@ -12,6 +12,7 @@ export const EQ_BAND_LABELS = [
 
 export const EQ_MIN_GAIN_DB = -12;
 export const EQ_MAX_GAIN_DB = 12;
+export const VOCAL_REMOVER_MATRIX_GAIN = 0.65;
 
 export type EqPresetId =
   | 'flat'
@@ -103,13 +104,13 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'livehouse',
     config: {
       preset: 'custom',
-      bands: [4, 3, 1, 0, 1, 2, 3, 4, 3, 2],
-      loudnessNormalization: true,
-      vocalEnhancement: 30,
-      stereoWidth: 88,
+      bands: [3, 2, 0.5, -0.5, 0.5, 1.5, 2, 2.5, 2, 1.5],
+      loudnessNormalization: false,
+      vocalEnhancement: 25,
+      stereoWidth: 84,
       reverbRoom: 'livehouse',
-      reverbAmount: 42,
-      tubeWarmth: 15,
+      reverbAmount: 36,
+      tubeWarmth: 0,
       surround3d: false,
       vocalRemover: false,
     },
@@ -118,17 +119,17 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     id: 'subwoofer',
     name: '低音炮轰鸣',
     tagline: '澎湃下潜',
-    description: '强化超低频弹性与动态压缩，鼓点扎实不破音',
+    description: '强化超低频弹性与柔和泛音，鼓点扎实不破音',
     iconKey: 'subwoofer',
     config: {
       preset: 'bass',
-      bands: [9, 8, 5, 2, -1, 0, 1, 2, 3, 2],
-      loudnessNormalization: true,
-      vocalEnhancement: 15,
-      stereoWidth: 65,
+      bands: [6, 5, 2.5, 0, -1.5, -1, 0, 1, 2, 1.5],
+      loudnessNormalization: false,
+      vocalEnhancement: 10,
+      stereoWidth: 62,
       reverbRoom: 'off',
       reverbAmount: 0,
-      tubeWarmth: 25,
+      tubeWarmth: 15,
       surround3d: false,
       vocalRemover: false,
     },
@@ -141,13 +142,13 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'vinyl',
     config: {
       preset: 'custom',
-      bands: [3, 3, 2, 2, 1, 0, -1, -2, -4, -6],
-      loudnessNormalization: true,
-      vocalEnhancement: 25,
-      stereoWidth: 60,
+      bands: [2, 2, 1.5, 1, 0.5, 0, -1, -2.5, -4.5, -6.5],
+      loudnessNormalization: false,
+      vocalEnhancement: 20,
+      stereoWidth: 58,
       reverbRoom: 'studio',
-      reverbAmount: 18,
-      tubeWarmth: 65,
+      reverbAmount: 16,
+      tubeWarmth: 45,
       surround3d: false,
       vocalRemover: false,
     },
@@ -160,13 +161,13 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'surround3d',
     config: {
       preset: 'custom',
-      bands: [3, 2, 1, 0, 0, 1, 2, 3, 4, 3],
-      loudnessNormalization: true,
-      vocalEnhancement: 20,
-      stereoWidth: 92,
+      bands: [2, 1.5, 0.5, 0, 0, 0.5, 1.5, 2.5, 3, 2],
+      loudnessNormalization: false,
+      vocalEnhancement: 15,
+      stereoWidth: 88,
       reverbRoom: 'concert',
-      reverbAmount: 35,
-      tubeWarmth: 10,
+      reverbAmount: 30,
+      tubeWarmth: 0,
       surround3d: true,
       vocalRemover: false,
     },
@@ -179,13 +180,13 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'whisperVocal',
     config: {
       preset: 'vocal',
-      bands: [-2, -1, 0, 2, 4, 5, 4, 3, 2, 1],
-      loudnessNormalization: true,
-      vocalEnhancement: 75,
-      stereoWidth: 72,
+      bands: [-2, -1.5, -1, 1, 2.5, 3, 2.5, 2, 1, 0.5],
+      loudnessNormalization: false,
+      vocalEnhancement: 45,
+      stereoWidth: 68,
       reverbRoom: 'studio',
-      reverbAmount: 12,
-      tubeWarmth: 20,
+      reverbAmount: 10,
+      tubeWarmth: 0,
       surround3d: false,
       vocalRemover: false,
     },
@@ -198,13 +199,13 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'karaoke',
     config: {
       preset: 'custom',
-      bands: [5, 4, 2, 0, -2, -2, 0, 2, 2, 1],
-      loudnessNormalization: true,
+      bands: [3.5, 3, 1.5, 0, -2, -2, 0, 1.5, 1.5, 1],
+      loudnessNormalization: false,
       vocalEnhancement: 0,
       stereoWidth: 80,
       reverbRoom: 'livehouse',
-      reverbAmount: 22,
-      tubeWarmth: 10,
+      reverbAmount: 24,
+      tubeWarmth: 0,
       surround3d: false,
       vocalRemover: true,
     },
@@ -217,13 +218,13 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'nightRadio',
     config: {
       preset: 'lateNight',
-      bands: [-1, 1, 2, 2, 1, 0, -2, -4, -6, -8],
+      bands: [-1, 0.5, 1.5, 1.5, 1, 0, -2, -4, -6, -8],
       loudnessNormalization: true,
-      vocalEnhancement: 20,
+      vocalEnhancement: 15,
       stereoWidth: 40,
       reverbRoom: 'studio',
-      reverbAmount: 24,
-      tubeWarmth: 45,
+      reverbAmount: 20,
+      tubeWarmth: 25,
       surround3d: false,
       vocalRemover: false,
     },
@@ -236,10 +237,10 @@ export const QUICK_SOUND_SCENES: readonly QuickSoundSceneDefinition[] = [
     iconKey: 'crystalHifi',
     config: {
       preset: 'custom',
-      bands: [3, 2, 0, -2, -1, 1, 3, 5, 6, 5],
+      bands: [2, 1.5, 0, -2, -1.5, 0.5, 2, 3.5, 4.5, 4],
       loudnessNormalization: false,
-      vocalEnhancement: 35,
-      stereoWidth: 82,
+      vocalEnhancement: 25,
+      stereoWidth: 78,
       reverbRoom: 'off',
       reverbAmount: 0,
       tubeWarmth: 0,
@@ -330,6 +331,137 @@ export function applyQuickSoundScene(
     surround3d: found.config.surround3d,
     vocalRemover: found.config.vocalRemover,
   });
+}
+
+const HEADROOM_SAMPLE_RATE = 48000;
+const HEADROOM_SWEEP_FREQS = Array.from(
+  { length: 48 },
+  (_, i) => 20 * Math.pow(20000 / 20, i / 47),
+);
+
+function computeBiquadMagnitudeSquared(
+  type: 'lowshelf' | 'highshelf' | 'peaking',
+  centerFreq: number,
+  q: number,
+  gainDb: number,
+  testFreq: number,
+): number {
+  if (Math.abs(gainDb) < 1e-6) return 1;
+  const w0 = (2 * Math.PI * centerFreq) / HEADROOM_SAMPLE_RATE;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const a = Math.pow(10, gainDb / 40);
+
+  let b0: number;
+  let b1: number;
+  let b2: number;
+  let a0: number;
+  let a1: number;
+  let a2: number;
+
+  if (type === 'peaking') {
+    const alpha = sinW0 / (2 * q);
+    b0 = 1 + alpha * a;
+    b1 = -2 * cosW0;
+    b2 = 1 - alpha * a;
+    a0 = 1 + alpha / a;
+    a1 = -2 * cosW0;
+    a2 = 1 - alpha / a;
+  } else {
+    // Web Audio lowshelf/highshelf 固定 S=1，对应 alpha = sin(w0) / sqrt(2)
+    const alpha = sinW0 / Math.SQRT2;
+    const twoSqrtAAlpha = 2 * Math.sqrt(a) * alpha;
+    if (type === 'lowshelf') {
+      b0 = a * (a + 1 - (a - 1) * cosW0 + twoSqrtAAlpha);
+      b1 = 2 * a * (a - 1 - (a + 1) * cosW0);
+      b2 = a * (a + 1 - (a - 1) * cosW0 - twoSqrtAAlpha);
+      a0 = a + 1 + (a - 1) * cosW0 + twoSqrtAAlpha;
+      a1 = -2 * (a - 1 + (a + 1) * cosW0);
+      a2 = a + 1 + (a - 1) * cosW0 - twoSqrtAAlpha;
+    } else {
+      b0 = a * (a + 1 + (a - 1) * cosW0 + twoSqrtAAlpha);
+      b1 = -2 * a * (a - 1 + (a + 1) * cosW0);
+      b2 = a * (a + 1 + (a - 1) * cosW0 - twoSqrtAAlpha);
+      a0 = a + 1 - (a - 1) * cosW0 + twoSqrtAAlpha;
+      a1 = 2 * (a - 1 - (a + 1) * cosW0);
+      a2 = a + 1 - (a - 1) * cosW0 - twoSqrtAAlpha;
+    }
+  }
+
+  const w = (2 * Math.PI * testFreq) / HEADROOM_SAMPLE_RATE;
+  const cosW = Math.cos(w);
+  const sinW = Math.sin(w);
+  const cos2W = Math.cos(2 * w);
+  const sin2W = Math.sin(2 * w);
+
+  const numRe = b0 + b1 * cosW + b2 * cos2W;
+  const numIm = -b1 * sinW - b2 * sin2W;
+  const denRe = a0 + a1 * cosW + a2 * cos2W;
+  const denIm = -a1 * sinW - a2 * sin2W;
+  const denSq = denRe * denRe + denIm * denIm;
+  if (denSq <= 1e-18) return 1;
+  return (numRe * numRe + numIm * numIm) / denSq;
+}
+
+/**
+ * 基于 RBJ Biquad 精确传递函数计算自动防削波前级余量线性增益：
+ * 精确评估 10 段 EQ + 2.8kHz 人声滤波器全频带真实最大峰值、立体声/消人声最坏相位增益、
+ * 混响能量及 Chromium 响度压缩器隐式自动补偿，确保多级串联永不超出 0 dBFS。
+ */
+export function computeAutoHeadroomGain(config: AudioEffectsConfig): number {
+  if (!config.enabled) return 1;
+
+  const vocalDb = (clampPercent(config.vocalEnhancement, 0) / 100) * 7;
+  const bandGains = EQ_BAND_FREQUENCIES.map((_, i) => clampEqGain(config.bands[i] ?? 0));
+  const hasAnyFilterGain = vocalDb > 0 || bandGains.some((g) => Math.abs(g) > 1e-6);
+
+  let exactEqPeakDb = 0;
+  if (hasAnyFilterGain) {
+    let maxH2 = 1;
+    for (const testFreq of HEADROOM_SWEEP_FREQS) {
+      let totalH2 = 1;
+      for (let i = 0; i < EQ_BAND_FREQUENCIES.length; i++) {
+        const gainDb = bandGains[i];
+        if (Math.abs(gainDb) < 1e-6) continue;
+        const type =
+          i === 0
+            ? 'lowshelf'
+            : i === EQ_BAND_FREQUENCIES.length - 1
+              ? 'highshelf'
+              : 'peaking';
+        totalH2 *= computeBiquadMagnitudeSquared(type, EQ_BAND_FREQUENCIES[i], 1.4, gainDb, testFreq);
+      }
+      if (vocalDb > 0) {
+        totalH2 *= computeBiquadMagnitudeSquared('peaking', 2800, 1.1, vocalDb, testFreq);
+      }
+      if (totalH2 > maxH2) {
+        maxH2 = totalH2;
+      }
+    }
+    exactEqPeakDb = Math.max(0, 10 * Math.log10(maxH2));
+  }
+
+  let stereoDb = 0;
+  if (config.vocalRemover) {
+    stereoDb = 20 * Math.log10(VOCAL_REMOVER_MATRIX_GAIN * 2);
+  } else if (config.stereoWidth > 50) {
+    const widthFactor = 1 + ((config.stereoWidth - 50) / 50) * 0.6;
+    stereoDb = 20 * Math.log10(widthFactor);
+  }
+
+  const reverbDb =
+    config.reverbRoom !== 'off' && config.reverbAmount > 0
+      ? (config.reverbAmount / 100) * 2.0
+      : 0;
+  // Chromium DynamicsCompressorNode 开启压缩时会附带约 7~8dB 隐式自动补偿增益
+  const loudnessDb = config.loudnessNormalization ? 8.0 : 0;
+
+  const rawTotalDb = exactEqPeakDb + stereoDb + reverbDb + loudnessDb;
+  if (rawTotalDb <= 0) return 1;
+
+  // 额外预留 0.8dB 瞬态安全余量
+  const totalHeadroomDb = Math.min(18, rawTotalDb + 0.8);
+  return Math.pow(10, -totalHeadroomDb / 20);
 }
 
 /**

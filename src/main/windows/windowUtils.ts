@@ -3,7 +3,30 @@ import { join } from 'node:path';
 import { app, type BrowserWindow, screen } from 'electron';
 import type { VibrancyMode, WindowBounds } from '../../shared/types';
 
-export type RendererPage = 'launcher' | 'lyrics' | 'settings' | 'popover' | 'mini';
+export type RendererPage =
+  | 'launcher'
+  | 'lyrics'
+  | 'settings'
+  | 'popover'
+  | 'mini'
+  | 'notch'
+  | 'hud'
+  | 'poster';
+
+/**
+ * 计算刘海屏灵动岛窗口在主屏幕物理顶端的居中坐标（纯函数便于单测）
+ */
+export function computeTopCenterBounds(
+  displayBounds: { x: number; y: number; width: number; height: number },
+  windowSize: { width: number; height: number },
+): WindowBounds {
+  return {
+    x: Math.round(displayBounds.x + (displayBounds.width - windowSize.width) / 2),
+    y: displayBounds.y,
+    width: windowSize.width,
+    height: windowSize.height,
+  };
+}
 
 /**
  * 解析打包资源路径（兼容开发态与 asarUnpack 打包态）

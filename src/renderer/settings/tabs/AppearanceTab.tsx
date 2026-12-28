@@ -1,6 +1,8 @@
+import { Share2 } from 'lucide-react';
 import { resolveAppDisplayName } from '../../../shared/branding';
-import type { AppConfig, VibrancyMode, VisualizerStyleId } from '../../../shared/types';
+import type { AppConfig, MiniPlayerSkin, VibrancyMode, VisualizerStyleId } from '../../../shared/types';
 import { VISUALIZER_STYLE_PRESETS } from '../../../shared/visualizer';
+import { Button } from '../../components/ui/Button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/Select';
 import { Switch } from '../../components/ui/Switch';
 import { AppBrandingCard } from '../components/AppBrandingCard';
@@ -17,6 +19,56 @@ export function AppearanceTab({ config, patchConfig, showToast }: AppearanceTabP
 
   return (
     <div className="space-y-4">
+      <SettingCard title="桌面浮窗形态与后台提示">
+        <SettingRow
+          label="刘海屏灵动岛模式（Notch Player）"
+          description="在屏幕最顶端居中贴合刘海展示灵动岛胶囊，鼠标移入丝滑展开频谱与播控"
+        >
+          <Switch
+            checked={config.notchPlayerEnabled}
+            onCheckedChange={(checked) => void patchConfig({ notchPlayerEnabled: checked })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="后台切歌轻提示（HUD）"
+          description="主窗口隐藏或处于后台时，切歌在右上角浮现 2.6 秒无遮挡鼠标穿透曲目卡片"
+        >
+          <Switch
+            checked={config.trackChangeHudEnabled}
+            onCheckedChange={(checked) => void patchConfig({ trackChangeHudEnabled: checked })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="迷你播放器外观皮肤"
+          description="支持紧凑毛玻璃卡片与带旋转唱盘及唱臂动画的复古黑胶唱机模式"
+        >
+          <Select
+            value={config.miniPlayerSkin}
+            onValueChange={(val) => void patchConfig({ miniPlayerSkin: val as MiniPlayerSkin })}
+          >
+            <SelectTrigger className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="card">经典毛玻璃卡片</SelectItem>
+              <SelectItem value="vinyl">复古黑胶唱机</SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingRow>
+
+        <SettingRow
+          label="高清歌词分享海报"
+          description="将当前播放专辑封面与高亮歌词生成 2x 高清海报卡片，一键复制或保存 PNG"
+        >
+          <Button variant="glass" size="xs" onClick={() => void window.fnMusic.openLyricPoster()}>
+            <Share2 className="h-3.5 w-3.5" strokeWidth={1.9} />
+            生成当前海报
+          </Button>
+        </SettingRow>
+      </SettingCard>
+
       <AppBrandingCard config={config} patchConfig={patchConfig} showToast={showToast} />
 
       <SettingCard title="macOS 原生融合与系统集成">

@@ -51,10 +51,40 @@ jobs:
           done
           exit 1
 
+      - name: 从 CHANGELOG.md 提取当前版本发布日志
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.argv[1];
+            if (!fs.existsSync("CHANGELOG.md")) process.exit(0);
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            let capturing = false;
+            const collected = [];
+            for (const line of lines) {
+              if (line.startsWith("## ")) {
+                const header = line.slice(3).trim();
+                if (!capturing && (header === tag || header.startsWith(tag + " "))) {
+                  capturing = true;
+                  continue;
+                }
+                if (capturing) break;
+              }
+              if (capturing) collected.push(line);
+            }
+            const body = collected.join("\n").trim();
+            if (body) fs.writeFileSync("release-notes.md", body + "\n", "utf8");
+          ' "$TAG_NAME"
+          if [ ! -f release-notes.md ]; then
+            echo "Release ${TAG_NAME} (macOS Universal)" > release-notes.md
+          fi
+
       - name: 发布 GitHub Release 并上传 DMG
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             release/*.dmg

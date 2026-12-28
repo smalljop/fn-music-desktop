@@ -45,6 +45,8 @@ const PLAYER_BAR_SELECTOR = '.music-player-glass';
 const MOUNT_MODE_PLAYER_BAR = 'player-bar';
 const MOUNT_MODE_FALLBACK = 'fallback';
 const POPOVER_GAP_PX = 12;
+const FALLBACK_ANCHOR_RECHECK_COOLDOWN_MS = 250;
+const FALLBACK_DOCK_DEFAULT_BAR_WIDTH_PX = 244;
 
 const HOST_ANCHOR_IDS = {
   barId: BAR_ID,
@@ -103,6 +105,9 @@ export class InPageControlsOverlay {
     this.resizeRafId = schedule(() => {
       this.resizeRafId = 0;
       this.syncFallbackDockPosition();
+      if (this.injector.getMode(BAR_ID) === MOUNT_MODE_FALLBACK) {
+        this.scheduleFallbackDockRecheck();
+      }
       if (this.eqOpen || this.sleepMenuOpen) {
         this.repositionOpenPopover();
       }
@@ -169,7 +174,7 @@ export class InPageControlsOverlay {
             this.fallbackAnchorOrigin
           ) {
             // 仅在命中高置信度播放操作行且锚点连通时走 O(1) 位移检测；低置信度/兜底锚点继续定期重探测
-            if (now - this.lastFallbackDockCheckAtMs < 2000) return;
+            if (now - this.lastFallbackDockCheckAtMs < FALLBACK_ANCHOR_RECHECK_COOLDOWN_MS) return;
             this.lastFallbackDockCheckAtMs = now;
             const rect = this.fallbackAnchorEl.getBoundingClientRect();
             if (
@@ -178,6 +183,12 @@ export class InPageControlsOverlay {
             ) {
               return;
             }
+            this.syncFallbackDockPosition();
+            this.scheduleFallbackDockRecheck();
+            if (this.eqOpen || this.sleepMenuOpen) {
+              this.repositionOpenPopover();
+            }
+            return;
           } else {
             const cooldownMs = this.fallbackAnchored ? 1000 : 400;
             if (now - this.lastFallbackDockCheckAtMs < cooldownMs) return;
@@ -238,6 +249,7 @@ export class InPageControlsOverlay {
     this.injector.start();
 
     document.addEventListener('click', this.handleDocumentClick);
+    document.addEventListener('fullscreenchange', this.handleWindowResize);
     window.addEventListener('resize', this.handleWindowResize);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pointerup', this.releaseAbBypass);
@@ -278,6 +290,7 @@ export class InPageControlsOverlay {
     this.releaseAbBypass();
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('click', this.handleDocumentClick);
+      document.removeEventListener('fullscreenchange', this.handleWindowResize);
     }
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
       window.removeEventListener('resize', this.handleWindowResize);
@@ -335,7 +348,11 @@ export class InPageControlsOverlay {
     }
 
     this.lastFallbackDockCheckAtMs = performance.now();
-    const barWidth = bar.getBoundingClientRect().width || bar.offsetWidth || undefined;
+    const measuredWidth = bar.getBoundingClientRect().width || bar.offsetWidth || undefined;
+    const isCurrentlyAnchored = bar.getAttribute('data-fn-dock-anchored') === 'true';
+    const barWidth = isCurrentlyAnchored
+      ? measuredWidth
+      : Math.max(measuredWidth ?? 0, FALLBACK_DOCK_DEFAULT_BAR_WIDTH_PX);
     const anchor = resolveFullscreenControlsAnchor(HOST_ANCHOR_IDS);
     const dock = computeFullscreenControlsDockPosition({
       anchorRect: anchor?.rect ?? null,
@@ -365,12 +382,35 @@ export class InPageControlsOverlay {
     const nextHeight = `${dock.height}px`;
     const nextTransform = dock.centered ? 'translateX(-50%)' : 'none';
 
-    if (bar.style.left !== nextLeft) bar.style.left = nextLeft;
-    if (bar.style.right !== nextRight) bar.style.right = nextRight;
-    if (bar.style.top !== nextTop) bar.style.top = nextTop;
-    if (bar.style.bottom !== nextBottom) bar.style.bottom = nextBottom;
-    if (bar.style.height !== nextHeight) bar.style.height = nextHeight;
-    if (bar.style.transform !== nextTransform) bar.style.transform = nextTransform;
+    let positionChanged = false;
+    if (bar.style.left !== nextLeft) {
+      bar.style.left = nextLeft;
+      positionChanged = true;
+    }
+    if (bar.style.right !== nextRight) {
+      bar.style.right = nextRight;
+      positionChanged = true;
+    }
+    if (bar.style.top !== nextTop) {
+      bar.style.top = nextTop;
+      positionChanged = true;
+    }
+    if (bar.style.bottom !== nextBottom) {
+      bar.style.bottom = nextBottom;
+      positionChanged = true;
+    }
+    if (bar.style.height !== nextHeight) {
+      bar.style.height = nextHeight;
+      positionChanged = true;
+    }
+    if (bar.style.transform !== nextTransform) {
+      bar.style.transform = nextTransform;
+      positionChanged = true;
+    }
+
+    if (positionChanged && (this.eqOpen || this.sleepMenuOpen)) {
+      this.repositionOpenPopover();
+    }
   }
 
   private createTopSettingsElement(): HTMLElement {

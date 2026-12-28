@@ -3,11 +3,14 @@ import { rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   DEFAULT_LAN_URL,
+  DEFAULT_LOCAL_API_PORT,
   DEFAULT_LYRICS_FONT_SIZE,
   DEFAULT_PROBE_TIMEOUT_MS,
+  MAX_LOCAL_API_PORT,
   MAX_LYRICS_FONT_SIZE,
   MAX_LYRICS_OFFSET_MS,
   MAX_PROBE_TIMEOUT_MS,
+  MIN_LOCAL_API_PORT,
   MIN_LYRICS_FONT_SIZE,
   MIN_LYRICS_OFFSET_MS,
   MIN_PROBE_TIMEOUT_MS,
@@ -28,7 +31,13 @@ import {
   resolveThemePalette,
 } from '../../shared/theme';
 import { DEFAULT_VISUALIZER_STYLE, sanitizeVisualizerStyle } from '../../shared/visualizer';
-import type { AppConfig, LyricThemeId, VibrancyMode, WindowBounds } from '../../shared/types';
+import type {
+  AppConfig,
+  LyricThemeId,
+  MiniPlayerSkin,
+  VibrancyMode,
+  WindowBounds,
+} from '../../shared/types';
 import { normalizeMusicUrl } from '../../shared/url';
 
 function sanitizeHttpUrl(raw: unknown): string {
@@ -45,6 +54,7 @@ function sanitizeHttpUrl(raw: unknown): string {
 }
 
 const VALID_VIBRANCY_MODES = new Set<VibrancyMode>(['none', 'under-window', 'sidebar']);
+const VALID_MINI_SKINS = new Set<MiniPlayerSkin>(['card', 'vinyl']);
 const VALID_LYRIC_THEMES = new Set<LyricThemeId>([
   'theme-white',
   'theme-gold',
@@ -100,8 +110,15 @@ export function createDefaultConfig(): AppConfig {
     autostart: false,
     injectMacosCss: true,
     vibrancyMode: 'none',
-    audioOutputDeviceId: '',
     pauseOnDeviceDisconnect: true,
+    pauseOnMicActive: false,
+    resumeAfterMicIdle: true,
+    trackChangeHudEnabled: true,
+    notchPlayerEnabled: false,
+    miniPlayerSkin: 'card',
+    listeningStatsEnabled: true,
+    localApiEnabled: false,
+    localApiPort: DEFAULT_LOCAL_API_PORT,
     audioEffects: createDefaultAudioEffectsConfig(),
     shortcuts: { ...DEFAULT_SHORTCUTS },
     themeAccent: DEFAULT_THEME_ACCENT,
@@ -142,6 +159,11 @@ export function sanitizeConfig(raw: RawAppConfigInput | null | undefined): AppCo
     VALID_LYRIC_THEMES.has(raw.desktopLyricsTheme as LyricThemeId)
       ? (raw.desktopLyricsTheme as LyricThemeId)
       : defaults.desktopLyricsTheme;
+  const miniSkin =
+    typeof raw.miniPlayerSkin === 'string' && VALID_MINI_SKINS.has(raw.miniPlayerSkin as MiniPlayerSkin)
+      ? (raw.miniPlayerSkin as MiniPlayerSkin)
+      : defaults.miniPlayerSkin;
+  const localApiPortNum = Number(raw.localApiPort);
   const themePalette = resolveThemePalette(raw.themeAccent, raw.themeColor);
 
   return {
@@ -179,12 +201,38 @@ export function sanitizeConfig(raw: RawAppConfigInput | null | undefined): AppCo
     injectMacosCss:
       typeof raw.injectMacosCss === 'boolean' ? raw.injectMacosCss : defaults.injectMacosCss,
     vibrancyMode: vibrancy,
-    audioOutputDeviceId:
-      typeof raw.audioOutputDeviceId === 'string' ? raw.audioOutputDeviceId.trim() : '',
     pauseOnDeviceDisconnect:
       typeof raw.pauseOnDeviceDisconnect === 'boolean'
         ? raw.pauseOnDeviceDisconnect
         : defaults.pauseOnDeviceDisconnect,
+    pauseOnMicActive:
+      typeof raw.pauseOnMicActive === 'boolean'
+        ? raw.pauseOnMicActive
+        : defaults.pauseOnMicActive,
+    resumeAfterMicIdle:
+      typeof raw.resumeAfterMicIdle === 'boolean'
+        ? raw.resumeAfterMicIdle
+        : defaults.resumeAfterMicIdle,
+    trackChangeHudEnabled:
+      typeof raw.trackChangeHudEnabled === 'boolean'
+        ? raw.trackChangeHudEnabled
+        : defaults.trackChangeHudEnabled,
+    notchPlayerEnabled:
+      typeof raw.notchPlayerEnabled === 'boolean'
+        ? raw.notchPlayerEnabled
+        : defaults.notchPlayerEnabled,
+    miniPlayerSkin: miniSkin,
+    listeningStatsEnabled:
+      typeof raw.listeningStatsEnabled === 'boolean'
+        ? raw.listeningStatsEnabled
+        : defaults.listeningStatsEnabled,
+    localApiEnabled:
+      typeof raw.localApiEnabled === 'boolean'
+        ? raw.localApiEnabled
+        : defaults.localApiEnabled,
+    localApiPort: Number.isFinite(localApiPortNum)
+      ? clamp(Math.round(localApiPortNum), MIN_LOCAL_API_PORT, MAX_LOCAL_API_PORT)
+      : defaults.localApiPort,
     audioEffects: sanitizeAudioEffectsConfig(raw.audioEffects),
     shortcuts: sanitizeShortcuts(raw.shortcuts),
     themeAccent: themePalette.id,

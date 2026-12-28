@@ -27,7 +27,6 @@ function loadInitialOptions(): BridgeRuntimeOptions {
   }
   return {
     macosCssEnabled: true,
-    audioOutputDeviceId: '',
     audioEffects: createDefaultAudioEffectsConfig(),
     desktopLyricsEnabled: false,
     desktopLyricsOffsetMs: 0,

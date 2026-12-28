@@ -32,6 +32,14 @@ const BASE_CHROME_CSS = `
   margin-top: var(--fn-titlebar-height) !important;
   -webkit-app-region: no-drag !important;
 }
+:root:fullscreen,
+:root:has(:fullscreen) {
+  --fn-titlebar-height: 0px;
+}
+:root:fullscreen #${DRAG_STRIP_ID},
+:root:has(:fullscreen) #${DRAG_STRIP_ID} {
+  display: none !important;
+}
 `;
 
 /**

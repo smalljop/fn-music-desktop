@@ -9,6 +9,7 @@ import {
   attachDebouncedBoundsSaver,
   attachRendererCrashRecovery,
   buildCleanChromeUserAgent,
+  computeTopCenterBounds,
   invalidateWindowIfVisible,
   resolveElectronVibrancy,
 } from '../src/main/windows/windowUtils';
@@ -224,5 +225,13 @@ describe('windowUtils 公共窗口工具', () => {
       } as never),
     ).toBe(true);
     expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('计算刘海屏灵动岛在显示器物理顶端的水平居中坐标', () => {
+    const bounds = computeTopCenterBounds(
+      { x: 0, y: 0, width: 1512, height: 982 },
+      { width: 420, height: 152 },
+    );
+    expect(bounds).toEqual({ x: 546, y: 0, width: 420, height: 152 });
   });
 });

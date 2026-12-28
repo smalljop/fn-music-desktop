@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Maximize2, Music2, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
+import { Disc3, Maximize2, Music2, Pause, Play, Share2, SkipBack, SkipForward, X } from 'lucide-react';
 import { DEFAULT_VISUALIZER_STYLE } from '../../shared/visualizer';
 import { Button } from '../components/ui/Button';
 import { Slider } from '../components/ui/Slider';
 import { AudioVisualizer } from '../components/visualizer';
 import { useAppConfig, usePlaybackState } from '../lib/hooks';
+import { VinylSkinView } from './VinylSkinView';
 
 export function MiniApp() {
-  const { config } = useAppConfig();
+  const { config, setConfig } = useAppConfig();
   const playback = usePlaybackState();
   const [draggingPos, setDraggingPos] = useState<number | null>(null);
 
@@ -18,6 +19,33 @@ export function MiniApp() {
       : Number.isFinite(playback.position) && playback.position >= 0
         ? playback.position
         : 0;
+
+  const toggleSkin = () => {
+    const nextSkin = config?.miniPlayerSkin === 'vinyl' ? 'card' : 'vinyl';
+    setConfig((prev) => (prev ? { ...prev, miniPlayerSkin: nextSkin } : prev));
+    void window.fnMusic.saveConfig({ miniPlayerSkin: nextSkin });
+  };
+
+  const openPoster = () => {
+    void window.fnMusic.openLyricPoster();
+  };
+
+  if (config?.miniPlayerSkin === 'vinyl') {
+    return (
+      <VinylSkinView
+        playback={playback}
+        position={position}
+        duration={duration}
+        onDragPosition={setDraggingPos}
+        onCommitPosition={(v) => {
+          setDraggingPos(null);
+          if (duration > 0) void window.fnMusic.dispatchPlayerCommand('seek', v);
+        }}
+        onSwitchSkin={toggleSkin}
+        onOpenPoster={openPoster}
+      />
+    );
+  }
 
   return (
     <div className="app-drag relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.15] bg-gradient-to-b from-[#1e1b2d]/96 to-[#141220]/96 px-3 py-2.5 text-white ring-1 ring-inset ring-white/[0.05]">
@@ -86,6 +114,22 @@ export function MiniApp() {
             onClick={() => void window.fnMusic.dispatchPlayerCommand('next')}
           >
             <SkipForward className="h-3.5 w-3.5" strokeWidth={1.9} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="iconSm"
+            title="生成歌词分享海报"
+            onClick={openPoster}
+          >
+            <Share2 className="h-3 w-3" strokeWidth={1.9} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="iconSm"
+            title="切换为黑胶唱机皮肤"
+            onClick={toggleSkin}
+          >
+            <Disc3 className="h-3 w-3" strokeWidth={1.9} />
           </Button>
           <Button
             variant="ghost"

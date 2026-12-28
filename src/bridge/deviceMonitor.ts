@@ -6,6 +6,7 @@ export interface DeviceMonitorOptions {
   enabled: boolean;
   isPlaying: () => boolean;
   onAutoPause: () => void;
+  onDevicesChanged?: () => void;
 }
 
 export class AudioDeviceMonitor {
@@ -79,6 +80,9 @@ export class AudioDeviceMonitor {
       }
     }
     this.knownOutputIds = nextIds;
+
+    // 无论是否开启断开自动暂停，设备热插拔或系统默认输出端口切换时均即时重同步音频输出路由
+    this.options.onDevicesChanged?.();
 
     if (removed && this.enabled && this.options.isPlaying()) {
       this.options.onAutoPause();

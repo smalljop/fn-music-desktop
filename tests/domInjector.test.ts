@@ -4,7 +4,10 @@ import {
   computePopoverPosition,
 } from '../src/bridge/domGeometry';
 import { DomInjector } from '../src/bridge/domInjector';
-import { isFullscreenNowPlayingPage } from '../src/bridge/hostAnchors';
+import {
+  isFullscreenNowPlayingPage,
+  resolveFullscreenControlsAnchor,
+} from '../src/bridge/hostAnchors';
 
 interface FakeNode {
   tagName: string;
@@ -612,5 +615,142 @@ describe('DomInjector 通用 DOM 注入工具类', () => {
       },
     ];
     expect(isFullscreenNowPlayingPage(ids)).toBe(true);
+  });
+
+  it('resolveFullscreenControlsAnchor 过滤全屏层遮挡干扰、支持同行水平拆分并在无标准 slider 时按专辑封面对齐', () => {
+    const ids = {
+      barId: 'fn-music-injected-controls',
+      topSettingsId: 'fn-music-top-settings-btn',
+      eqPanelId: 'fn-music-eq-panel',
+      sleepMenuId: 'fn-music-sleep-menu',
+    };
+
+    interface RectSpec {
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+    }
+
+    const makeElement = (
+      tagName: string,
+      rect: RectSpec,
+      extra?: { occluded?: boolean; parent?: unknown },
+    ) => {
+      const domRect = {
+        left: rect.left,
+        top: rect.top,
+        right: rect.left + rect.width,
+        bottom: rect.top + rect.height,
+        width: rect.width,
+        height: rect.height,
+      };
+      const el: Record<string, unknown> = {
+        tagName: tagName.toUpperCase(),
+        id: '',
+        parentElement: extra?.parent ?? null,
+        closest: () => null,
+        contains: (other: unknown) => other === el,
+        getBoundingClientRect: () => domRect,
+        __occluded: Boolean(extra?.occluded),
+      };
+      return el;
+    };
+
+    // 1. 2048x1436 全屏遮挡场景：底层左下角 5 键行被全屏遮罩挡住，命中全屏层内真实播控行
+    const overlayCoverMask = makeElement('div', { left: 0, top: 0, width: 2048, height: 1436 });
+    const slider = makeElement('div', { left: 756, top: 954, width: 478, height: 12 });
+    const realRow = [756, 868, 973, 1086, 1198].map((left) =>
+      makeElement('button', { left, top: 1018, width: 36, height: 36 }),
+    );
+    const occludedBottomRow = [368, 424, 480, 536, 592].map((left) =>
+      makeElement('button', { left, top: 1300, width: 32, height: 32 }, { occluded: true }),
+    );
+
+    const allNodesScenario1 = [...occludedBottomRow, ...realRow];
+    vi.stubGlobal('window', {
+      innerWidth: 2048,
+      innerHeight: 1436,
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1', position: 'static' }),
+    });
+    vi.stubGlobal('document', {
+      body: { tagName: 'BODY' },
+      documentElement: { tagName: 'HTML' },
+      querySelector: () => null,
+      querySelectorAll: (sel: string) => {
+        if (sel.includes('semi-slider')) return [slider];
+        if (sel.includes('button')) return allNodesScenario1;
+        return [];
+      },
+      elementFromPoint: (x: number, y: number) => {
+        const hit = [...allNodesScenario1, slider].find((node) => {
+          const r = (node.getBoundingClientRect as () => { left: number; right: number; top: number; bottom: number })();
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        });
+        if (hit && !hit.__occluded) return hit;
+        return overlayCoverMask;
+      },
+    });
+
+    const anchor1 = resolveFullscreenControlsAnchor(ids);
+    expect(anchor1).not.toBeNull();
+    expect(anchor1?.confident).toBe(true);
+    expect(anchor1?.rect.left).toBe(756);
+    expect(anchor1?.rect.right).toBe(1234);
+
+    // 2. 同行水平间距拆分：同 Y 左右两侧出现干扰图标时不破坏真 5 键播控行
+    const leftDisturb = makeElement('button', { left: 60, top: 1018, width: 32, height: 32 });
+    const rightDisturb = makeElement('button', { left: 1800, top: 1018, width: 32, height: 32 });
+    const allNodesScenario2 = [leftDisturb, ...realRow, rightDisturb];
+    vi.stubGlobal('document', {
+      body: { tagName: 'BODY' },
+      documentElement: { tagName: 'HTML' },
+      querySelector: () => null,
+      querySelectorAll: (sel: string) => {
+        if (sel.includes('semi-slider')) return [slider];
+        if (sel.includes('button')) return allNodesScenario2;
+        return [];
+      },
+      elementFromPoint: (x: number, y: number) =>
+        [...allNodesScenario2, slider].find((node) => {
+          const r = (node.getBoundingClientRect as () => { left: number; right: number; top: number; bottom: number })();
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        }) ?? overlayCoverMask,
+    });
+
+    const anchor2 = resolveFullscreenControlsAnchor(ids);
+    expect(anchor2).not.toBeNull();
+    expect(anchor2?.confident).toBe(true);
+    expect(anchor2?.rect.left).toBe(756);
+    expect(anchor2?.rect.right).toBe(1234);
+
+    // 3. 无标准 slider 时通过专辑封面列中心对齐选中正下方 5 键行，忽略左下角未遮挡干扰行
+    const coverImg = makeElement('img', { left: 756, top: 356, width: 478, height: 488 });
+    const visibleBottomDisturb = [368, 424, 480, 536, 592].map((left) =>
+      makeElement('button', { left, top: 1300, width: 32, height: 32 }),
+    );
+    const allNodesScenario3 = [...visibleBottomDisturb, ...realRow];
+    vi.stubGlobal('document', {
+      body: { tagName: 'BODY' },
+      documentElement: { tagName: 'HTML' },
+      querySelector: () => null,
+      querySelectorAll: (sel: string) => {
+        if (sel.includes('semi-slider')) return [];
+        if (sel === 'img') return [coverImg];
+        if (sel.includes('button')) return allNodesScenario3;
+        return [];
+      },
+      elementFromPoint: (x: number, y: number) =>
+        [...allNodesScenario3, coverImg].find((node) => {
+          const r = (node.getBoundingClientRect as () => { left: number; right: number; top: number; bottom: number })();
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        }) ?? overlayCoverMask,
+    });
+
+    const anchor3 = resolveFullscreenControlsAnchor(ids);
+    expect(anchor3).not.toBeNull();
+    expect(anchor3?.confident).toBe(true);
+    expect(anchor3?.rect.left).toBe(756);
+    expect(anchor3?.rect.right).toBe(1234);
   });
 });

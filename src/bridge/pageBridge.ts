@@ -39,7 +39,7 @@ function installFnMusicBridge(): void {
 
   installMediaSessionHook({ state, actionHandlers, lyricCoordinator });
   const mediaController = installMediaElementHook({
-    state, initialSinkId: options.audioOutputDeviceId, audioEngine, lyricCoordinator,
+    state, audioEngine, lyricCoordinator,
   });
   getAudio = () => mediaController.getActivePlayableAudio();
   const networkController = installNetworkHook({ state, electronBridge, lyricCoordinator });
@@ -152,6 +152,9 @@ function installFnMusicBridge(): void {
     enabled: options.pauseOnDeviceDisconnect,
     isPlaying: () => state.isPlaying,
     onAutoPause: () => executeCommand('pause'),
+    onDevicesChanged: () => {
+      mediaController.syncSystemAudioOutput();
+    },
   });
   deviceMonitor.start();
 

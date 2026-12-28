@@ -10,6 +10,7 @@ import type {
   PlaybackState,
   PlayerCommandPayload,
   SleepTimerCommand,
+  StatsTimeRange,
 } from '../../shared/types';
 import type { ConfigStore } from '../config/ConfigStore';
 import type { OnlineLyricService } from '../lyrics/OnlineLyricService';
@@ -17,10 +18,13 @@ import { probeNasEndpoints } from '../network/NetworkService';
 import type { UpdateService } from '../network/UpdateService';
 import type { PlaybackStore } from '../state/PlaybackStore';
 import type { SleepTimerService } from '../state/SleepTimerService';
+import type { ListeningStatsStore } from '../stats/ListeningStatsStore';
 import type { CustomIconService } from '../system/CustomIconService';
+import type { PosterExportService } from '../system/PosterExportService';
 import type { ShortcutManager } from '../system/ShortcutManager';
 import type { MainWindow } from '../windows/MainWindow';
 import type { MiniPlayerWindow } from '../windows/MiniPlayerWindow';
+import type { PosterWindow } from '../windows/PosterWindow';
 import type { SettingsWindow } from '../windows/SettingsWindow';
 import type { TrayPopoverWindow } from '../windows/TrayPopoverWindow';
 
@@ -28,14 +32,19 @@ export interface IpcDependencies {
   configStore: ConfigStore;
   playbackStore: PlaybackStore;
   sleepTimerService: SleepTimerService;
+  listeningStatsStore: ListeningStatsStore;
   onlineLyricService: OnlineLyricService;
   updateService: UpdateService;
   customIconService: CustomIconService;
+  posterExportService: PosterExportService;
   shortcutManager: ShortcutManager;
   mainWindow: MainWindow;
   miniPlayerWindow: MiniPlayerWindow;
+  posterWindow: PosterWindow;
   settingsWindow: SettingsWindow;
   popoverWindow: TrayPopoverWindow;
+  onSpectrumBars?: (bars: number[]) => void;
+  onNotchHoverChanged: (expanded: boolean) => void;
   onClearSessionData: () => Promise<void>;
   onQuitApp: () => void;
 }
@@ -48,14 +57,18 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     configStore,
     playbackStore,
     sleepTimerService,
+    listeningStatsStore,
     onlineLyricService,
     updateService,
     customIconService,
+    posterExportService,
     shortcutManager,
     mainWindow,
     miniPlayerWindow,
+    posterWindow,
     settingsWindow,
     popoverWindow,
+    onNotchHoverChanged,
     onClearSessionData,
     onQuitApp,
   } = deps;
@@ -74,7 +87,6 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     const cfg = configStore.get();
     const options: BridgeRuntimeOptions = {
       macosCssEnabled: cfg.injectMacosCss,
-      audioOutputDeviceId: cfg.audioOutputDeviceId,
       audioEffects: cfg.audioEffects,
       desktopLyricsEnabled: cfg.desktopLyricsEnabled,
       desktopLyricsOffsetMs: cfg.desktopLyricsOffsetMs,
@@ -152,14 +164,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     }
   });
 
-  // 音频输出设备（setSinkId）与专业音效 / 频谱
-  ipcMain.handle(IPC_CHANNELS.AUDIO_LIST_DEVICES, () => mainWindow.listAudioOutputDevices());
-
-  ipcMain.handle(IPC_CHANNELS.AUDIO_SET_OUTPUT_DEVICE, (_event, deviceId: string) => {
-    const normalized = typeof deviceId === 'string' ? deviceId.trim() : '';
-    configStore.save({ audioOutputDeviceId: normalized });
-  });
-
+  // 专业音效与频谱
   ipcMain.handle(IPC_CHANNELS.AUDIO_SET_EFFECTS, (_event, effects: Partial<AudioEffectsConfig>) =>
     configStore.save({ audioEffects: effects as AudioEffectsConfig }).audioEffects,
   );
@@ -168,6 +173,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
     if (!Array.isArray(bars)) return;
     popoverWindow.broadcastSpectrum(bars);
     miniPlayerWindow.broadcastSpectrum(bars);
+    deps.onSpectrumBars?.(bars);
   });
 
   // 睡眠定时关闭
@@ -195,6 +201,37 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
 
   ipcMain.handle(IPC_CHANNELS.MINI_PLAYER_GET_VISIBLE, () => miniPlayerWindow.isVisible());
+
+  ipcMain.on(IPC_CHANNELS.NOTCH_SET_HOVER, (_event, expanded: boolean) => {
+    onNotchHoverChanged(Boolean(expanded));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.POSTER_OPEN, () => {
+    popoverWindow.hide();
+    posterWindow.open();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.POSTER_FETCH_IMAGE_DATA_URL, (_event, url: string) =>
+    posterExportService.fetchImageAsDataUrl(url),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.POSTER_COPY_IMAGE, (_event, dataUrl: string) =>
+    posterExportService.copyImageDataUrl(dataUrl),
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.POSTER_SAVE_IMAGE,
+    (_event, dataUrl: string, defaultName: string) =>
+      posterExportService.saveImageDataUrl(dataUrl, defaultName),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.STATS_GET_SUMMARY, (_event, range: StatsTimeRange) => {
+    const validRange: StatsTimeRange =
+      range === 'week' || range === 'month' || range === 'all' ? range : 'week';
+    return listeningStatsStore.getSummary(validRange);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.STATS_CLEAR, () => listeningStatsStore.clear());
 
   ipcMain.handle(IPC_CHANNELS.APP_QUIT, () => {
     onQuitApp();

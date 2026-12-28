@@ -12,25 +12,23 @@ interface SinkCapableAudioContext extends AudioContext {
 
 export interface MediaElementHookController {
   getActivePlayableAudio(): HTMLMediaElement | null;
-  applyAudioOutputDevice(sinkId: string): void;
+  syncSystemAudioOutput(): void;
 }
 
 export interface MediaElementHookContext {
   state: PlaybackState;
-  initialSinkId: string;
   audioEngine: AudioEffectsEngine;
   lyricCoordinator: LyricCoordinator;
 }
 
-async function applySinkToTarget(
+async function resetTargetToSystemDefaultOutput(
   target: { setSinkId?: (sinkId: string) => Promise<void> },
-  sinkId: string,
 ): Promise<void> {
   if (typeof target.setSinkId !== 'function') return;
   try {
-    await target.setSinkId(sinkId);
+    await target.setSinkId('');
   } catch {
-    // 设备离线或浏览器权限拒绝时静默降级至默认输出
+    // 忽略浏览器权限或上下文状态异常
   }
 }
 
@@ -38,13 +36,12 @@ async function applySinkToTarget(
  * 拦截 HTMLMediaElement.prototype.play 与 AudioContext 构造函数：
  * - 过滤静音循环 stub <audio> 元素
  * - 同步播放进度与时长
- * - 统一管理 <audio> 与 FFmpeg WASM / AudioWorklet 的 setSinkId 输出设备切换
+ * - 始终跟随系统默认音频输出，并在设备热插拔/系统唤醒时实时重同步 <audio> 与 AudioContext 路由
  */
 export function installMediaElementHook(ctx: MediaElementHookContext): MediaElementHookController {
   const { state, audioEngine, lyricCoordinator } = ctx;
   const trackedMediaElements = new Set<SinkCapableMediaElement>();
   const trackedAudioContexts = new Set<SinkCapableAudioContext>();
-  let preferredSinkId = ctx.initialSinkId || '';
   let activeAudio: SinkCapableMediaElement | null = null;
 
   function isLikelyStubAudio(el: HTMLMediaElement | null): boolean {
@@ -84,10 +81,6 @@ export function installMediaElementHook(ctx: MediaElementHookContext): MediaElem
     pruneDisconnectedMedia(el);
     trackedMediaElements.add(el);
 
-    if (preferredSinkId) {
-      void applySinkToTarget(el, preferredSinkId);
-    }
-
     if (!isLikelyStubAudio(el)) {
       activeAudio = el;
       audioEngine.attachMediaElement(el);
@@ -97,6 +90,7 @@ export function installMediaElementHook(ctx: MediaElementHookContext): MediaElem
       if (isLikelyStubAudio(el)) return;
       activeAudio = el;
       state.isPlaying = true;
+      audioEngine.ensureAudible();
       if (Number.isFinite(el.currentTime)) {
         state.position = el.currentTime;
         lyricCoordinator.setPositionAnchor(el.currentTime, el.playbackRate);
@@ -171,9 +165,6 @@ export function installMediaElementHook(ctx: MediaElementHookContext): MediaElem
           };
           audioCtx.addEventListener('statechange', onStateChange);
         }
-        if (preferredSinkId) {
-          void applySinkToTarget(audioCtx, preferredSinkId);
-        }
         return audioCtx;
       },
     });
@@ -183,27 +174,40 @@ export function installMediaElementHook(ctx: MediaElementHookContext): MediaElem
     }
   }
 
+  function syncSystemAudioOutput(): void {
+    const domMedia =
+      typeof document !== 'undefined'
+        ? Array.from(document.querySelectorAll<SinkCapableMediaElement>('audio, video'))
+        : [];
+    for (const el of domMedia) {
+      trackedMediaElements.add(el);
+    }
+    pruneDisconnectedMedia();
+    for (const el of trackedMediaElements) {
+      void resetTargetToSystemDefaultOutput(el);
+    }
+    pruneClosedAudioContexts();
+    for (const audioCtx of trackedAudioContexts) {
+      void resetTargetToSystemDefaultOutput(audioCtx).then(() => {
+        if (!state.isPlaying || audioCtx.state === 'closed') return;
+        const ctxState = audioCtx.state as string;
+        if (
+          (ctxState === 'suspended' || ctxState === 'interrupted') &&
+          typeof audioCtx.resume === 'function'
+        ) {
+          void audioCtx.resume().catch(() => {});
+        }
+      });
+    }
+    if (state.isPlaying) {
+      audioEngine.ensureAudible();
+    }
+  }
+
   return {
     getActivePlayableAudio(): HTMLMediaElement | null {
       return activeAudio && !isLikelyStubAudio(activeAudio) ? activeAudio : null;
     },
-    applyAudioOutputDevice(sinkId: string): void {
-      preferredSinkId = typeof sinkId === 'string' ? sinkId.trim() : '';
-      const domMedia =
-        typeof document !== 'undefined'
-          ? Array.from(document.querySelectorAll<SinkCapableMediaElement>('audio, video'))
-          : [];
-      for (const el of domMedia) {
-        trackedMediaElements.add(el);
-      }
-      pruneDisconnectedMedia();
-      for (const el of trackedMediaElements) {
-        void applySinkToTarget(el, preferredSinkId);
-      }
-      pruneClosedAudioContexts();
-      for (const audioCtx of trackedAudioContexts) {
-        void applySinkToTarget(audioCtx, preferredSinkId);
-      }
-    },
+    syncSystemAudioOutput,
   };
 }

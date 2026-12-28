@@ -77,13 +77,11 @@ describe('ConfigStore 与配置规范化', () => {
       desktopLyricsEnabled: true,
       desktopLyricsFontSize: 30,
       vibrancyMode: 'under-window',
-      audioOutputDeviceId: 'speaker-1',
     });
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(saved.wanUrl).toBe('https://nas.example.com/music/');
     expect(saved.vibrancyMode).toBe('under-window');
-    expect(saved.audioOutputDeviceId).toBe('speaker-1');
 
     // 等待异步原子写盘完成并重新加载验证磁盘一致性
     await store.flush();

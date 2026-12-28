@@ -4,15 +4,16 @@ import type { ShortcutRegistrationStatus } from '../shared/shortcuts';
 import type {
   AppConfig,
   AudioEffectsConfig,
-  AudioOutputDevice,
   CustomIconTarget,
   FnMusicAppApi,
+  ListeningStatsSummary,
   PickCustomIconResult,
   PlaybackState,
   PlayerCommand,
   ProbeResult,
   SleepTimerCommand,
   SleepTimerState,
+  StatsTimeRange,
   UpdateCheckResult,
 } from '../shared/types';
 
@@ -65,12 +66,6 @@ export function createAppApi(): FnMusicAppApi {
     setDesktopLyricsVisible: (visible: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.LYRICS_SET_VISIBLE, visible) as Promise<void>,
 
-    listAudioOutputDevices: () =>
-      ipcRenderer.invoke(IPC_CHANNELS.AUDIO_LIST_DEVICES) as Promise<AudioOutputDevice[]>,
-
-    setAudioOutputDevice: (deviceId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.AUDIO_SET_OUTPUT_DEVICE, deviceId) as Promise<void>,
-
     setAudioEffects: (effects: AudioEffectsConfig) =>
       ipcRenderer.invoke(IPC_CHANNELS.AUDIO_SET_EFFECTS, effects) as Promise<AudioEffectsConfig>,
 
@@ -88,6 +83,27 @@ export function createAppApi(): FnMusicAppApi {
 
     getMiniPlayerVisible: () =>
       ipcRenderer.invoke(IPC_CHANNELS.MINI_PLAYER_GET_VISIBLE) as Promise<boolean>,
+
+    setNotchHover: (expanded: boolean) => {
+      ipcRenderer.send(IPC_CHANNELS.NOTCH_SET_HOVER, Boolean(expanded));
+    },
+
+    openLyricPoster: () => ipcRenderer.invoke(IPC_CHANNELS.POSTER_OPEN) as Promise<void>,
+
+    fetchImageAsDataUrl: (url: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.POSTER_FETCH_IMAGE_DATA_URL, url) as Promise<string>,
+
+    copyImageDataUrl: (dataUrl: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.POSTER_COPY_IMAGE, dataUrl) as Promise<boolean>,
+
+    saveImageDataUrl: (dataUrl: string, defaultName: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.POSTER_SAVE_IMAGE, dataUrl, defaultName) as Promise<boolean>,
+
+    getListeningStatsSummary: (range: StatsTimeRange) =>
+      ipcRenderer.invoke(IPC_CHANNELS.STATS_GET_SUMMARY, range) as Promise<ListeningStatsSummary>,
+
+    clearListeningStats: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.STATS_CLEAR) as Promise<ListeningStatsSummary>,
 
     onPlaybackStateChanged(listener: (state: PlaybackState) => void): () => void {
       const wrapped = (_event: Electron.IpcRendererEvent, state: PlaybackState) => listener(state);

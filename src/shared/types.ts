@@ -1,5 +1,6 @@
 import type { AudioEffectsConfig } from './audioEffects';
 import type { ShortcutMap, ShortcutRegistrationStatus } from './shortcuts';
+import type { ListeningStatsSummary, StatsTimeRange } from './stats';
 import type { ThemeAccentId } from './theme';
 import type { VisualizerStyleId } from './visualizer';
 
@@ -14,6 +15,13 @@ export type {
   ReverbRoomId,
 } from './audioEffects';
 export type { ShortcutActionKey, ShortcutMap } from './shortcuts';
+export type {
+  ListeningStatsData,
+  ListeningStatsSummary,
+  StatsTimeRange,
+  TopArtistSummaryItem,
+  TopTrackSummaryItem,
+} from './stats';
 export type { ThemeAccentId, ThemeColorPalette } from './theme';
 export type { VisualizerStyleId, VisualizerStylePreset } from './visualizer';
 
@@ -25,6 +33,8 @@ export interface WindowBounds {
 }
 
 export type VibrancyMode = 'none' | 'under-window' | 'sidebar';
+
+export type MiniPlayerSkin = 'card' | 'vinyl';
 
 export type CustomIconTarget = 'dock' | 'tray';
 
@@ -80,8 +90,15 @@ export interface AppConfig {
   autostart: boolean;
   injectMacosCss: boolean;
   vibrancyMode: VibrancyMode;
-  audioOutputDeviceId: string;
   pauseOnDeviceDisconnect: boolean;
+  pauseOnMicActive: boolean;
+  resumeAfterMicIdle: boolean;
+  trackChangeHudEnabled: boolean;
+  notchPlayerEnabled: boolean;
+  miniPlayerSkin: MiniPlayerSkin;
+  listeningStatsEnabled: boolean;
+  localApiEnabled: boolean;
+  localApiPort: number;
   audioEffects: AudioEffectsConfig;
   shortcuts: ShortcutMap;
   themeAccent: ThemeAccentId;
@@ -144,11 +161,6 @@ export interface LyricLine {
   translation?: string;
 }
 
-export interface AudioOutputDevice {
-  deviceId: string;
-  label: string;
-}
-
 export type PlayerCommand =
   | 'toggle'
   | 'play'
@@ -158,7 +170,7 @@ export type PlayerCommand =
   | 'seek'
   | 'favorite'
   | 'setCssEnabled'
-  | 'setAudioOutput'
+  | 'resyncAudioOutput'
   | 'setAudioEffects'
   | 'setAudioEffectsBypass'
   | 'setLyricOffset'
@@ -174,7 +186,6 @@ export interface PlayerCommandPayload {
 
 export interface BridgeRuntimeOptions {
   macosCssEnabled: boolean;
-  audioOutputDeviceId: string;
   audioEffects: AudioEffectsConfig;
   desktopLyricsEnabled: boolean;
   desktopLyricsOffsetMs: number;
@@ -206,14 +217,19 @@ export interface FnMusicAppApi {
   getPlaybackState(): Promise<PlaybackState>;
   dispatchPlayerCommand(command: PlayerCommand, value?: unknown): Promise<void>;
   setDesktopLyricsVisible(visible: boolean): Promise<void>;
-  listAudioOutputDevices(): Promise<AudioOutputDevice[]>;
-  setAudioOutputDevice(deviceId: string): Promise<void>;
   setAudioEffects(effects: AudioEffectsConfig): Promise<AudioEffectsConfig>;
   getSleepTimer(): Promise<SleepTimerState>;
   setSleepTimer(cmd: SleepTimerCommand): Promise<SleepTimerState>;
   toggleMiniPlayer(): Promise<boolean>;
   setMiniPlayerVisible(visible: boolean): Promise<boolean>;
   getMiniPlayerVisible(): Promise<boolean>;
+  setNotchHover(expanded: boolean): void;
+  openLyricPoster(): Promise<void>;
+  fetchImageAsDataUrl(url: string): Promise<string>;
+  copyImageDataUrl(dataUrl: string): Promise<boolean>;
+  saveImageDataUrl(dataUrl: string, defaultName: string): Promise<boolean>;
+  getListeningStatsSummary(range: StatsTimeRange): Promise<ListeningStatsSummary>;
+  clearListeningStats(): Promise<ListeningStatsSummary>;
   onPlaybackStateChanged(listener: (state: PlaybackState) => void): () => void;
   onConfigUpdated(listener: (config: AppConfig) => void): () => void;
   onSleepTimerUpdated(listener: (state: SleepTimerState) => void): () => void;

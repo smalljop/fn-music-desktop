@@ -16,11 +16,13 @@ const ROOM_ACOUSTIC_PROFILES: Record<ActiveReverbRoomId, RoomAcousticProfile> = 
   concert: { durationSec: 2.5, decay: 2.0, preDelaySec: 0.028, dampFactor: 0.22 },
 };
 
-const TUBE_CURVE_SAMPLES = 1024;
+const TUBE_CURVE_SAMPLES = 1025;
 const TUBE_WARMTH_QUANTIZATION = 5;
-const MAX_REVERB_MIX = 0.55;
+const MAX_REVERB_MIX = 0.42;
 const SURROUND_LFO_HZ = 0.14;
 const SURROUND_PAN_DEPTH = 0.68;
+const REVERB_HIGHPASS_HZ = 180;
+const REVERB_FADE_IN_SEC = 0.008;
 
 const impulseCache = new WeakMap<AudioContext, Map<ActiveReverbRoomId, AudioBuffer>>();
 const tubeCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
@@ -92,12 +94,16 @@ export function getOrCreateRoomImpulse(
   const sampleRate = ctx.sampleRate || 44100;
   const length = Math.max(1, Math.floor(sampleRate * profile.durationSec));
   const preDelaySamples = Math.min(length - 1, Math.floor(sampleRate * profile.preDelaySec));
+  const fadeInSamples = Math.max(1, Math.floor(sampleRate * REVERB_FADE_IN_SEC));
+  const hpAlpha = Math.exp((-2 * Math.PI * REVERB_HIGHPASS_HZ) / sampleRate);
   const buffer = ctx.createBuffer(2, length, sampleRate);
   const nextRand = createXorShift(room === 'studio' ? 0x51a7 : room === 'livehouse' ? 0x91e3 : 0xc3b5);
 
   for (let ch = 0; ch < 2; ch++) {
     const channelData = buffer.getChannelData(ch);
     let lowpassState = 0;
+    let prevLowpass = 0;
+    let hpState = 0;
     let sumSq = 0;
 
     for (let i = 0; i < length; i++) {
@@ -105,12 +111,17 @@ export function getOrCreateRoomImpulse(
         channelData[i] = 0;
         continue;
       }
-      const progress = (i - preDelaySamples) / Math.max(1, length - preDelaySamples);
+      const wetIdx = i - preDelaySamples;
+      const progress = wetIdx / Math.max(1, length - preDelaySamples);
       const envelope = Math.pow(1 - progress, profile.decay);
+      const fadeGain = wetIdx < fadeInSamples ? (wetIdx + 1) / fadeInSamples : 1;
       const white = nextRand();
-      // 单极点低通衰减高频反射，避免空洞金属声
+      // 单极点低通衰减高频反射 + 180Hz 高通切除低频混响堆积，保证通透不轰头
       lowpassState = lowpassState * (1 - profile.dampFactor) + white * profile.dampFactor;
-      const sample = lowpassState * envelope;
+      const hpSample = hpAlpha * (hpState + lowpassState - prevLowpass);
+      hpState = hpSample;
+      prevLowpass = lowpassState;
+      const sample = hpSample * envelope * fadeGain;
       channelData[i] = sample;
       sumSq += sample * sample;
     }
@@ -141,12 +152,12 @@ export function getTubeWarmthCurve(warmthPercent: number): Float32Array<ArrayBuf
   if (cached) return cached;
 
   const curve = new Float32Array(new ArrayBuffer(TUBE_CURVE_SAMPLES * Float32Array.BYTES_PER_ELEMENT));
-  const drive = 1 + (bucket / 100) * 3.2;
-  const norm = Math.tanh(drive);
+  // 严格保持 x=0 处 1:1 单位增益斜率与奇数采样零偏置，仅对高电平峰值柔和压圆，杜绝小信号暴涨推爆后级
+  const drive = 1 + (bucket / 100) * 1.15;
 
   for (let i = 0; i < TUBE_CURVE_SAMPLES; i++) {
     const x = (i * 2) / (TUBE_CURVE_SAMPLES - 1) - 1;
-    curve[i] = Math.tanh(x * drive) / norm;
+    curve[i] = Math.tanh(x * drive) / drive;
   }
 
   tubeCurveCache.set(bucket, curve);
@@ -174,7 +185,11 @@ export function createMagicDspStage(
   if (typeof ctx.createWaveShaper === 'function') {
     shaper = ctx.createWaveShaper();
     shaper.curve = null;
-    shaper.oversample = '2x';
+    try {
+      shaper.oversample = '4x';
+    } catch {
+      shaper.oversample = '2x';
+    }
     internalNodes.add(shaper);
     connectInternal(origConnect, cursor, shaper);
     cursor = shaper;
@@ -185,6 +200,11 @@ export function createMagicDspStage(
   let reverbWetGain: GainNode | null = null;
   if (typeof ctx.createConvolver === 'function') {
     reverbConvolver = ctx.createConvolver();
+    try {
+      reverbConvolver.normalize = true;
+    } catch {
+      // 部分测试或精简上下文未实现 normalize 属性
+    }
     reverbDryGain = ctx.createGain();
     reverbWetGain = ctx.createGain();
     const reverbSum = ctx.createGain();
@@ -311,8 +331,8 @@ export function syncMagicDspParameters(
       setParamSmooth(stage.reverbWetGain.gain, 0, now);
     } else {
       const mix = (Math.max(0, Math.min(100, config.reverbAmount)) / 100) * MAX_REVERB_MIX;
-      const dry = Math.cos(mix * Math.PI * 0.5);
-      const wet = Math.sin(mix * Math.PI * 0.5);
+      const dry = 1 - mix * 0.35;
+      const wet = mix * 0.72;
       setParamSmooth(stage.reverbDryGain.gain, dry, now);
       setParamSmooth(stage.reverbWetGain.gain, wet, now);
     }

@@ -5,7 +5,7 @@
 export const APP_DISPLAY_NAME = '飞牛音乐';
 export const APP_DEV_DISPLAY_NAME = '飞牛音乐 Dev';
 export const MAX_CUSTOM_APP_NAME_LENGTH = 32;
-export const APP_VERSION = 'v0.2.2';
+export const APP_VERSION = 'v0.3.0';
 export const APP_DEVELOPER = 'wang';
 export const APP_DEVELOPER_EMAIL = '250543222@qq.com';
 export const APP_REPO_OWNER = 'smalljop';
@@ -88,6 +88,28 @@ export const DEFAULT_MINI_PLAYER_SIZE = {
   height: 100,
 } as const;
 
+export const DEFAULT_MINI_VINYL_SIZE = {
+  width: 344,
+  height: 136,
+} as const;
+
+export const DEFAULT_NOTCH_WINDOW_SIZE = {
+  width: 420,
+  height: 152,
+} as const;
+
+export const DEFAULT_HUD_WINDOW_SIZE = {
+  width: 304,
+  height: 76,
+} as const;
+
+export const HUD_DISPLAY_DURATION_MS = 2600;
+export const MIC_MONITOR_POLL_INTERVAL_MS = 1800;
+export const STATS_FLUSH_INTERVAL_MS = 120_000;
+export const DEFAULT_LOCAL_API_PORT = 25666;
+export const MIN_LOCAL_API_PORT = 1024;
+export const MAX_LOCAL_API_PORT = 65535;
+
 export const BRIDGE_EVENT_COMMAND = 'fn-music:command';
 
 /**
@@ -126,9 +148,7 @@ export const IPC_CHANNELS = {
   PLAYBACK_STATE_CHANGED: 'playback:state-changed',
   PLAYBACK_COMMAND: 'playback:command',
 
-  // 音频输出设备（setSinkId）与专业音效 / 频谱
-  AUDIO_LIST_DEVICES: 'audio:list-devices',
-  AUDIO_SET_OUTPUT_DEVICE: 'audio:set-output-device',
+  // 专业音效 / 频谱
   AUDIO_SET_EFFECTS: 'audio:set-effects',
   AUDIO_SPECTRUM_REPORT: 'audio:spectrum-report',
   AUDIO_SPECTRUM_UPDATED: 'audio:spectrum-updated',
@@ -146,6 +166,14 @@ export const IPC_CHANNELS = {
   MINI_PLAYER_SET_VISIBLE: 'mini-player:set-visible',
   MINI_PLAYER_GET_VISIBLE: 'mini-player:get-visible',
   MINI_PLAYER_VISIBILITY_CHANGED: 'mini-player:visibility-changed',
+  NOTCH_SET_HOVER: 'notch:set-hover',
+  HUD_TRACK_CHANGED: 'hud:track-changed',
+  POSTER_OPEN: 'poster:open',
+  POSTER_FETCH_IMAGE_DATA_URL: 'poster:fetch-image-data-url',
+  POSTER_COPY_IMAGE: 'poster:copy-image',
+  POSTER_SAVE_IMAGE: 'poster:save-image',
+  STATS_GET_SUMMARY: 'stats:get-summary',
+  STATS_CLEAR: 'stats:clear',
   APP_QUIT: 'app:quit',
   APP_OPEN_EXTERNAL: 'app:open-external',
   APP_PICK_CUSTOM_ICON: 'app:pick-custom-icon',

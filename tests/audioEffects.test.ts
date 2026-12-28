@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AudioEffectsEngine } from '../src/bridge/audioEngine';
+import { getTubeWarmthCurve } from '../src/bridge/audioMagicDsp';
 import { SpectrumReporter } from '../src/bridge/spectrumAnalyzer';
 import {
   EQ_BAND_FREQUENCIES,
@@ -8,9 +9,11 @@ import {
   EQ_PRESETS,
   QUICK_SOUND_SCENES,
   REVERB_ROOMS,
+  VOCAL_REMOVER_MATRIX_GAIN,
   applyQuickSoundScene,
   areAudioEffectsEqual,
   clampEqGain,
+  computeAutoHeadroomGain,
   createDefaultAudioEffectsConfig,
   getPresetBands,
   hasActiveMagicEffects,
@@ -466,8 +469,55 @@ describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
     expect(applied.smoothFade).toBe(false);
     expect(applied.scene).toBe('livehouse');
     expect(applied.reverbRoom).toBe('livehouse');
-    expect(applied.reverbAmount).toBe(42);
+    expect(applied.reverbAmount).toBe(36);
     expect(hasActiveMagicEffects(applied)).toBe(true);
+  });
+
+  it('computeAutoHeadroomGain 与压缩器按需旁路防止多级增益叠加削波与低频压缩失真', () => {
+    const base = createDefaultAudioEffectsConfig();
+    expect(computeAutoHeadroomGain(base)).toBe(1);
+    expect(computeAutoHeadroomGain({ ...base, enabled: true })).toBe(1);
+
+    const bassConfig = applyQuickSoundScene(base, 'subwoofer');
+    const headroomGain = computeAutoHeadroomGain(bassConfig);
+    expect(headroomGain).toBeGreaterThan(0.2);
+    expect(headroomGain).toBeLessThan(0.6);
+
+    const { ctx, createdGains, compressor } = createMockAudioContext();
+    const engine = new AudioEffectsEngine(bassConfig);
+    engine.registerContext(ctx);
+    const [inputGain, fadeGain] = createdGains;
+    expect(inputGain.gain.value).toBeCloseTo(headroomGain, 4);
+    // 关闭响度均衡时，压缩器完全旁路（不接入信号链，杜绝快压缩低频互调失真）
+    expect(compressor.connect).not.toHaveBeenCalled();
+
+    // 开启响度均衡后，压缩器正常接入且前级预留充足补偿余量
+    const normGain = computeAutoHeadroomGain({ ...bassConfig, loudnessNormalization: true });
+    expect(normGain).toBeLessThan(headroomGain * 0.5);
+    engine.applyConfig({ ...bassConfig, loudnessNormalization: true });
+    expect(compressor.connect).toHaveBeenCalledWith(fadeGain);
+    expect(compressor.threshold.value).toBe(-18);
+    expect(compressor.ratio.value).toBe(4);
+
+    // 按住听原声与关闭音效均立即恢复 inputGain=1 无损直通
+    engine.setBypassPreview(true);
+    expect(inputGain.gain.value).toBe(1);
+    engine.setBypassPreview(false);
+    expect(inputGain.gain.value).toBeCloseTo(normGain, 4);
+    engine.applyConfig({ ...bassConfig, enabled: false });
+    expect(inputGain.gain.value).toBe(1);
+  });
+
+  it('getTubeWarmthCurve 保持奇数采样零偏置且小信号斜率严格不超过 1:1', () => {
+    expect(getTubeWarmthCurve(0)).toBeNull();
+    const curve = getTubeWarmthCurve(65);
+    expect(curve).not.toBeNull();
+    expect(curve).toHaveLength(1025);
+    expect(curve![512]).toBe(0);
+    for (let i = 0; i < curve!.length; i++) {
+      const x = (i * 2) / (curve!.length - 1) - 1;
+      expect(Math.abs(curve![i])).toBeLessThanOrEqual(Math.abs(x) + 1e-6);
+    }
   });
 
   it('规范化与等值判断正确处理空间混响、胆机暖声、3D 环绕与 K 歌消人声字段', () => {
@@ -508,11 +558,11 @@ describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
     expect(createdConvolvers).toHaveLength(0);
     expect(createdPanners).toHaveLength(0);
 
-    // 切换到 3D 环绕场景后懒创建暖声/混响/声像与 LFO 节点
+    // 切换到 3D 环绕场景后懒创建混响/声像与 LFO 节点（未开启暖声时 shaper.curve 保持 null 直通）
     const surroundConfig = applyQuickSoundScene(engine.getConfig(), 'surround3d');
     engine.applyConfig(surroundConfig);
     expect(createdShapers).toHaveLength(1);
-    expect(createdShapers[0].curve).not.toBeNull();
+    expect(createdShapers[0].curve).toBeNull();
     expect(createdConvolvers).toHaveLength(1);
     expect(createdConvolvers[0].setBufferSpy).toHaveBeenCalledTimes(1);
     expect(createdPanners).toHaveLength(1);
@@ -523,7 +573,12 @@ describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
     engine.applyConfig({ ...surroundConfig, reverbAmount: 65 });
     expect(createdConvolvers[0].setBufferSpy).toHaveBeenCalledTimes(1);
 
-    // 切回纯原声预设后停止 LFO 并断开扩展子链
+    // 切换到黑胶暖声场景后生成软饱和曲线并停止 3D LFO
+    engine.applyConfig(applyQuickSoundScene(engine.getConfig(), 'vinyl'));
+    expect(createdShapers[0].curve).not.toBeNull();
+    expect(createdOscillators[0].stop).toHaveBeenCalledTimes(1);
+
+    // 切回纯原声预设后断开扩展子链
     engine.applyConfig({
       ...createDefaultAudioEffectsConfig(),
       enabled: true,
@@ -539,10 +594,10 @@ describe('专业音效中心 (audioEffects & AudioEffectsEngine)', () => {
 
     engine.applyConfig(applyQuickSoundScene(engine.getConfig(), 'karaoke'));
     const [, , leftDirect, rightDirect, leftToRight, rightToLeft] = createdGains;
-    expect(leftDirect.gain.value).toBeCloseTo(0.85, 4);
-    expect(rightDirect.gain.value).toBeCloseTo(0.85, 4);
-    expect(leftToRight.gain.value).toBeCloseTo(-0.85, 4);
-    expect(rightToLeft.gain.value).toBeCloseTo(-0.85, 4);
+    expect(leftDirect.gain.value).toBeCloseTo(VOCAL_REMOVER_MATRIX_GAIN, 4);
+    expect(rightDirect.gain.value).toBeCloseTo(VOCAL_REMOVER_MATRIX_GAIN, 4);
+    expect(leftToRight.gain.value).toBeCloseTo(-VOCAL_REMOVER_MATRIX_GAIN, 4);
+    expect(rightToLeft.gain.value).toBeCloseTo(-VOCAL_REMOVER_MATRIX_GAIN, 4);
   });
 
   it('setBypassPreview 支持瞬时 A/B 原声对比直通且不修改持久化配置', () => {

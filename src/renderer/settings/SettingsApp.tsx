@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { Captions, Globe, Info, Keyboard, Sliders, Sparkles } from 'lucide-react';
+import { BarChart3, Captions, Globe, Info, Keyboard, Sliders, Sparkles } from 'lucide-react';
 import { APP_DEVELOPER, APP_VERSION } from '../../shared/constants';
 import type { AppConfig } from '../../shared/types';
 import { Badge } from '../components/ui/Badge';
@@ -12,15 +12,24 @@ import { AudioEqTab } from './tabs/AudioEqTab';
 import { LyricsTab } from './tabs/LyricsTab';
 import { NetworkTab } from './tabs/NetworkTab';
 import { ShortcutsTab } from './tabs/ShortcutsTab';
+import { StatsTab } from './tabs/StatsTab';
 
-type SettingsTabKey = 'lyrics' | 'network' | 'audio' | 'appearance' | 'shortcuts' | 'about';
+type SettingsTabKey =
+  | 'lyrics'
+  | 'network'
+  | 'audio'
+  | 'appearance'
+  | 'shortcuts'
+  | 'stats'
+  | 'about';
 
 const NAV_ITEMS: Array<{ key: SettingsTabKey; label: string; icon: typeof Captions }> = [
   { key: 'lyrics', label: '歌词与菜单栏', icon: Captions },
   { key: 'network', label: '网络与线路', icon: Globe },
   { key: 'audio', label: '音频与音效', icon: Sliders },
   { key: 'appearance', label: '外观与系统', icon: Sparkles },
-  { key: 'shortcuts', label: '全局快捷键', icon: Keyboard },
+  { key: 'shortcuts', label: '快捷键与自动化', icon: Keyboard },
+  { key: 'stats', label: '听歌统计', icon: BarChart3 },
   { key: 'about', label: '关于', icon: Info },
 ];
 
@@ -114,6 +123,9 @@ export function SettingsApp() {
               </TabsContent>
               <TabsContent value="shortcuts">
                 <ShortcutsTab config={config} patchConfig={patchConfig} />
+              </TabsContent>
+              <TabsContent value="stats">
+                <StatsTab config={config} patchConfig={patchConfig} showToast={showToast} />
               </TabsContent>
               <TabsContent value="about">
                 <AboutTab config={config} showToast={showToast} />

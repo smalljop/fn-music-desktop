@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import {
   EQ_BAND_LABELS,
   EQ_MAX_GAIN_DB,
@@ -10,9 +10,8 @@ import {
   type AudioEffectsConfig,
   type EqPresetId,
 } from '../../../shared/audioEffects';
-import type { AppConfig, AudioOutputDevice } from '../../../shared/types';
+import type { AppConfig } from '../../../shared/types';
 import { Button } from '../../components/ui/Button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/Select';
 import { Slider } from '../../components/ui/Slider';
 import { Switch } from '../../components/ui/Switch';
 import { cn } from '../../lib/cn';
@@ -25,10 +24,7 @@ interface AudioEqTabProps {
   showToast: (msg: string, isError?: boolean) => void;
 }
 
-const DEFAULT_DEVICE_VALUE = '__default__';
-
 export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) {
-  const [devices, setDevices] = useState<AudioOutputDevice[]>([]);
   const [draftEffects, setDraftEffects] = useState<AudioEffectsConfig | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingEffectsRef = useRef<AudioEffectsConfig | null>(null);
@@ -60,16 +56,6 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
       flushPending();
     };
   }, []);
-
-  const loadDevices = useCallback(async (notify = false) => {
-    const list = await window.fnMusic.listAudioOutputDevices();
-    setDevices(list.filter((d) => d.deviceId && d.deviceId !== 'default'));
-    if (notify) showToast('设备列表已刷新');
-  }, [showToast]);
-
-  useEffect(() => {
-    void loadDevices(false);
-  }, [loadDevices]);
 
   /**
    * 离散操作（开关/预设/重置）立即提交 IPC；高频滑块拖动先更新本地草稿态并防抖 80ms 落盘，
@@ -122,43 +108,34 @@ export function AudioEqTab({ config, patchConfig, showToast }: AudioEqTabProps) 
   return (
     <div className="space-y-4">
       <SettingCard title="音频输出与设备保护">
-        <SettingRow label="指定音频输出设备" description="支持通过 setSinkId 独立切换耳机或外接 DAC">
-          <div className="flex items-center gap-1.5">
-            <Select
-              value={config.audioOutputDeviceId || DEFAULT_DEVICE_VALUE}
-              onValueChange={(val) => {
-                const target = val === DEFAULT_DEVICE_VALUE ? '' : val;
-                void window.fnMusic.setAudioOutputDevice(target).then(() => showToast('音频输出已切换'));
-              }}
-            >
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="跟随系统默认输出" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={DEFAULT_DEVICE_VALUE}>跟随系统默认输出</SelectItem>
-                {config.audioOutputDeviceId &&
-                  !devices.some((d) => d.deviceId === config.audioOutputDeviceId) && (
-                    <SelectItem value={config.audioOutputDeviceId}>
-                      已配置设备（当前未连接）
-                    </SelectItem>
-                  )}
-                {devices.map((d) => (
-                  <SelectItem key={d.deviceId} value={d.deviceId}>
-                    {d.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="glass" size="icon" title="刷新设备列表" onClick={() => void loadDevices(true)}>
-              <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.9} />
-            </Button>
-          </div>
-        </SettingRow>
-
-        <SettingRow label="耳机 / 蓝牙设备断开时自动暂停" description="拔出耳机时避免外放社死">
+        <SettingRow
+          label="耳机 / 蓝牙设备断开时自动暂停"
+          description="音频输出实时跟随系统默认端口，拔出耳机时自动暂停避免外放"
+        >
           <Switch
             checked={config.pauseOnDeviceDisconnect}
             onCheckedChange={(checked) => void patchConfig({ pauseOnDeviceDisconnect: checked })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="会议 / 语音通话时自动暂停音乐"
+          description="感知腾讯会议、飞书、Zoom、微信通话等麦克风会话（已排除语音输入法与短时听写）"
+        >
+          <Switch
+            checked={config.pauseOnMicActive}
+            onCheckedChange={(checked) => void patchConfig({ pauseOnMicActive: checked })}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="会议 / 通话结束后自动恢复播放"
+          description="仅对因通话自动暂停的音乐生效；通话中手动操作过的播放状态不会被覆盖"
+        >
+          <Switch
+            checked={config.resumeAfterMicIdle}
+            disabled={!config.pauseOnMicActive}
+            onCheckedChange={(checked) => void patchConfig({ resumeAfterMicIdle: checked })}
           />
         </SettingRow>
       </SettingCard>

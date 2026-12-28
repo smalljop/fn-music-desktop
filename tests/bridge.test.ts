@@ -267,7 +267,6 @@ function createBridgeSandbox(sandboxOptions?: { nowPlayingCorner?: boolean }) {
       toggleMaximize: vi.fn(),
       getInitialOptions: () => ({
         macosCssEnabled: true,
-        audioOutputDeviceId: 'initial-sink',
       }),
     },
   };
@@ -357,7 +356,7 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
     expect(bridge.getState().currentLyric).toBe('第一句歌词');
   });
 
-  it('支持 setAudioOutput 同时切换 AudioContext 与 HTMLMediaElement 输出设备', () => {
+  it('支持 resyncAudioOutput 将 AudioContext 与 HTMLMediaElement 实时重同步至系统默认输出', () => {
     const env = createBridgeSandbox();
     const bridge = env.fakeWindow.__FN_MUSIC_BRIDGE__ as {
       command: (cmd: string, val?: unknown) => void;
@@ -369,17 +368,16 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
     const audioEl = new env.MockHTMLMediaElement();
     audioEl.play();
 
-    // 初始化应自动应用 initial-sink
-    expect(env.sinkCalls).toContain('ctx:initial-sink');
-    expect(env.sinkCalls).toContain('audio:initial-sink');
+    // 默认跟随系统输出，不应主动覆盖 setSinkId
+    expect(env.sinkCalls).toEqual([]);
 
-    // 运行时切换输出设备
-    bridge.command('setAudioOutput', 'airpods-pro');
-    expect(env.sinkCalls).toContain('ctx:airpods-pro');
-    expect(env.sinkCalls).toContain('audio:airpods-pro');
+    // 收到系统输出重同步指令时，将 AudioContext 与 HTMLMediaElement 同步重置为系统默认输出
+    bridge.command('resyncAudioOutput');
+    expect(env.sinkCalls).toContain('ctx:');
+    expect(env.sinkCalls).toContain('audio:');
   });
 
-  it('仅播放标准 <audio> 元素时，内部 mediaAudioContext 也能同步应用 setSinkId 输出设备', () => {
+  it('仅播放标准 <audio> 元素时，resyncAudioOutput 也能同步重刷内部 mediaAudioContext 至系统默认输出', () => {
     const env = createBridgeSandbox();
     env.fakeWindow.URL = URL;
     (env.fakeWindow.location as { origin?: string }).origin = 'https://nas';
@@ -390,12 +388,9 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
     const audioEl = new env.MockHTMLMediaElement();
     audioEl.play();
 
-    expect(env.sinkCalls).toContain('audio:initial-sink');
-    expect(env.sinkCalls).toContain('ctx:initial-sink');
-
-    bridge.command('setAudioOutput', 'studio-display');
-    expect(env.sinkCalls).toContain('audio:studio-display');
-    expect(env.sinkCalls).toContain('ctx:studio-display');
+    bridge.command('resyncAudioOutput');
+    expect(env.sinkCalls).toContain('audio:');
+    expect(env.sinkCalls).toContain('ctx:');
   });
 
   it('支持动态开关 macOS 视觉融合样式，同时始终保留 38px 顶栏拖拽条与安全区', () => {
@@ -471,7 +466,6 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
     const fromNull = resolveBridgeOptions(null);
 
     expect(fromUndefined.macosCssEnabled).toBe(true);
-    expect(fromUndefined.audioOutputDeviceId).toBe('');
     expect(fromUndefined.desktopLyricsEnabled).toBe(false);
     expect(fromUndefined.desktopLyricsOffsetMs).toBe(0);
     expect(fromUndefined.onlineLyricFallback).toBe(true);
@@ -484,13 +478,11 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
 
     const partial = resolveBridgeOptions({
       macosCssEnabled: false,
-      audioOutputDeviceId: 'usb-dac',
       desktopLyricsEnabled: true,
       desktopLyricsOffsetMs: -500,
       spectrumActive: true,
     });
     expect(partial.macosCssEnabled).toBe(false);
-    expect(partial.audioOutputDeviceId).toBe('usb-dac');
     expect(partial.desktopLyricsEnabled).toBe(true);
     expect(partial.desktopLyricsOffsetMs).toBe(-500);
     expect(partial.spectrumActive).toBe(true);
@@ -648,7 +640,7 @@ describe('页面主世界桥接脚本 (pageBridge) 与 UA 净化', () => {
       state,
       actionHandlers: new Map(),
       audioEngine,
-      mediaController: { getActivePlayableAudio: () => null, applyAudioOutputDevice: vi.fn() },
+      mediaController: { getActivePlayableAudio: () => null, syncSystemAudioOutput: vi.fn() },
       networkController: {
         getCurrentTrackGuid: () => '',
         getFavoriteRequestSeq: () => 0,

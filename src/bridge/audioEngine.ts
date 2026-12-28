@@ -254,6 +254,33 @@ export class AudioEffectsEngine {
     }, SMOOTH_FADE_MS);
   }
 
+  /**
+   * 恢复被系统挂起/中断的 AudioContext，并防止 fadeGain 残留静音（页面原生按钮恢复播放或设备切换时兜底）
+   */
+  ensureAudible(): void {
+    for (const [ctx, chain] of this.chains) {
+      if (ctx.state === 'closed') {
+        this.chains.delete(ctx);
+        continue;
+      }
+      const state = ctx.state as string;
+      if ((state === 'suspended' || state === 'interrupted') && typeof ctx.resume === 'function') {
+        void ctx.resume().catch(() => {});
+      }
+      if (!this.fadeOutTimer) {
+        try {
+          if (chain.fadeGain.gain.value < 0.99) {
+            const now = ctx.currentTime || 0;
+            chain.fadeGain.gain.cancelScheduledValues(now);
+            chain.fadeGain.gain.setValueAtTime(1, now);
+          }
+        } catch {
+          // 忽略调度异常
+        }
+      }
+    }
+  }
+
   sampleSpectrum(): number[] {
     return sampleSpectrumFromChains(this.chains);
   }

@@ -10,7 +10,13 @@ export interface SessionController {
 }
 
 const COOKIE_PERSIST_DAYS = 30;
-const ALLOWED_PERMISSIONS = new Set(['media', 'speaker-selection', 'audioCapture']);
+const ALLOWED_PERMISSIONS = new Set([
+  'media',
+  'speaker-selection',
+  'audioCapture',
+  'fullscreen',
+  'clipboard-sanitized-write',
+]);
 
 /**
  * 注册自签名 TLS 证书校验（仅放行私网与用户配置的 NAS 主机）
@@ -84,7 +90,7 @@ export async function setupDefaultSession(configStore: ConfigStore): Promise<Ses
       .catch(() => {});
   });
 
-  // 放行音频输出设备枚举与切换权限（setSinkId）
+  // 放行音频输出、HTML 全屏（播放页右上角全屏按钮）与安全剪贴板写入权限
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
     callback(ALLOWED_PERMISSIONS.has(permission));
   });

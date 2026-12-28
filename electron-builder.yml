@@ -13,6 +13,10 @@ asar: true
 afterPack: scripts/after-pack.mjs
 asarUnpack:
   - resources/**/*
+protocols:
+  - name: 飞牛音乐控制协议
+    schemes:
+      - fnmusic
 mac:
   category: public.app-category.music
   icon: resources/icon.icns

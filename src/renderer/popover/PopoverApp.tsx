@@ -5,12 +5,14 @@ import {
   Heart,
   Lock,
   Music2,
+  PanelTop,
   Pause,
   PictureInPicture2,
   Play,
   Power,
   Radio,
   Settings,
+  Share2,
   SkipBack,
   SkipForward,
   Timer,
@@ -116,19 +118,29 @@ export function PopoverApp() {
           </div>
         </div>
 
-        <Button
-          variant="ghost"
-          size="icon"
-          title="收藏 / 取消收藏"
-          onClick={() => void window.fnMusic.dispatchPlayerCommand('favorite')}
-          className={cn(playback.isFavorite && 'text-brand hover:text-brand-hover')}
-        >
-          <Heart
-            className="h-4 w-4"
-            strokeWidth={1.9}
-            fill={playback.isFavorite ? 'currentColor' : 'none'}
-          />
-        </Button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="iconSm"
+            title="生成歌词分享海报"
+            onClick={() => void window.fnMusic.openLyricPoster()}
+          >
+            <Share2 className="h-3.5 w-3.5" strokeWidth={1.9} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="iconSm"
+            title="收藏 / 取消收藏"
+            onClick={() => void window.fnMusic.dispatchPlayerCommand('favorite')}
+            className={cn(playback.isFavorite && 'text-brand hover:text-brand-hover')}
+          >
+            <Heart
+              className="h-4 w-4"
+              strokeWidth={1.9}
+              fill={playback.isFavorite ? 'currentColor' : 'none'}
+            />
+          </Button>
+        </div>
       </div>
 
       {/* 实时频谱律动（直连 IPC 零重渲染，支持点击切换 4 种效果）+ Radix Slider 进度条 */}
@@ -242,9 +254,21 @@ export function PopoverApp() {
           迷你窗
         </Button>
         <Button
+          variant={config?.notchPlayerEnabled ? 'active' : 'glass'}
+          size="xs"
+          title="在屏幕顶部居中开启刘海灵动岛播放器"
+          onClick={() =>
+            config &&
+            void window.fnMusic.saveConfig({ notchPlayerEnabled: !config.notchPlayerEnabled })
+          }
+        >
+          <PanelTop className="h-3 w-3" strokeWidth={1.9} />
+          灵动岛
+        </Button>
+        <Button
           variant={sleepTimer.mode !== 'off' ? 'active' : 'glass'}
           size="xs"
-          className="col-span-2 tabular-nums"
+          className="tabular-nums"
           onClick={handleCycleSleep}
         >
           <Timer className="h-3 w-3" strokeWidth={1.9} />

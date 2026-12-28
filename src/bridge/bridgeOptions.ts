@@ -6,7 +6,6 @@ export function resolveBridgeOptions(
 ): Required<BridgeRuntimeOptions> {
   return {
     macosCssEnabled: raw?.macosCssEnabled ?? true,
-    audioOutputDeviceId: raw?.audioOutputDeviceId ?? '',
     audioEffects: raw?.audioEffects ?? createDefaultAudioEffectsConfig(),
     desktopLyricsEnabled: raw?.desktopLyricsEnabled ?? false,
     desktopLyricsOffsetMs: raw?.desktopLyricsOffsetMs ?? 0,

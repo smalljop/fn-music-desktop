@@ -7,7 +7,6 @@ import {
 } from '../../shared/constants';
 import type {
   AppConfig,
-  AudioOutputDevice,
   PlayerCommand,
 } from '../../shared/types';
 import { extractHostname, normalizeMusicUrl } from '../../shared/url';
@@ -243,6 +242,10 @@ export class MainWindow {
     return Boolean(this.win && !this.win.isDestroyed() && this.win.isVisible() && !this.win.isMinimized());
   }
 
+  isFocused(): boolean {
+    return Boolean(this.isVisible() && this.win?.isFocused());
+  }
+
   setBackgroundThrottling(allowed: boolean): void {
     const win = this.getWindow();
     if (!win) return;
@@ -324,10 +327,6 @@ export class MainWindow {
       this.sendPlayerCommand('setCssEnabled', next.injectMacosCss);
     }
 
-    if (next.audioOutputDeviceId !== prev.audioOutputDeviceId) {
-      this.sendPlayerCommand('setAudioOutput', next.audioOutputDeviceId);
-    }
-
     if (!areAudioEffectsEqual(next.audioEffects, prev.audioEffects)) {
       this.sendPlayerCommand('setAudioEffects', next.audioEffects);
     }
@@ -346,32 +345,6 @@ export class MainWindow {
 
     if (next.customAppName !== prev.customAppName) {
       win.setTitle(resolveAppDisplayName(next.customAppName));
-    }
-  }
-
-  /**
-   * 枚举当前系统可用的音频输出设备（供 setSinkId 使用）
-   */
-  async listAudioOutputDevices(): Promise<AudioOutputDevice[]> {
-    const win = this.getWindow();
-    if (!win) return [];
-    try {
-      const devices = (await win.webContents.executeJavaScript(
-        `(async () => {
-          if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
-          const list = await navigator.mediaDevices.enumerateDevices();
-          return list
-            .filter((d) => d.kind === 'audiooutput')
-            .map((d, idx) => ({
-              deviceId: d.deviceId || '',
-              label: d.label || (d.deviceId === 'default' ? '系统默认输出' : '音频输出设备 ' + (idx + 1)),
-            }));
-        })()`,
-        true,
-      )) as AudioOutputDevice[];
-      return Array.isArray(devices) ? devices : [];
-    } catch {
-      return [];
     }
   }
 

@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
 import type { AppConfig, PlaybackState, SleepTimerState } from '../../shared/types';
 import {
+  type RendererPage,
   attachRendererCrashRecovery,
   invalidateWindowIfVisible,
   resolvePreloadPath,
@@ -27,12 +28,16 @@ export abstract class FloatingWindowBase {
 
   constructor(protected readonly onVisibilityChanged?: (visible: boolean) => void) {}
 
-  protected abstract getPageName(): 'popover' | 'mini';
-  protected abstract getMacWindowLevel(): 'pop-up-menu' | 'floating';
+  protected abstract getPageName(): RendererPage;
+  protected abstract getMacWindowLevel(): 'pop-up-menu' | 'floating' | 'screen-saver';
   protected abstract resolveCreateBounds(): FloatingWindowBounds;
   protected abstract onWindowCreated(win: BrowserWindow): void;
   protected abstract onWindowReady(win: BrowserWindow): void;
   protected abstract onWindowClosed(): void;
+
+  protected getExtraWindowOptions(): Partial<Electron.BrowserWindowConstructorOptions> {
+    return {};
+  }
 
   ensureCreated(): BrowserWindow {
     if (this.win && !this.win.isDestroyed()) {
@@ -55,6 +60,7 @@ export abstract class FloatingWindowBase {
       alwaysOnTop: true,
       hasShadow: true,
       show: false,
+      ...this.getExtraWindowOptions(),
       webPreferences: {
         preload: resolvePreloadPath('appPreload'),
         contextIsolation: true,

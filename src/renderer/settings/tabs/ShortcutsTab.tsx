@@ -13,6 +13,7 @@ import {
 } from '../../../shared/shortcuts';
 import type { AppConfig } from '../../../shared/types';
 import { Button } from '../../components/ui/Button';
+import { AutomationCard } from '../components/AutomationCard';
 import { SettingCard, SettingRow } from '../components/SettingRow';
 
 interface ShortcutsTabProps {
@@ -149,6 +150,8 @@ export function ShortcutsTab({ config, patchConfig }: ShortcutsTabProps) {
           恢复默认快捷键
         </Button>
       </div>
+
+      <AutomationCard config={config} patchConfig={patchConfig} />
     </div>
   );
 }

@@ -113,8 +113,8 @@ export function createCommandRouter(deps: CommandRouterDeps): (cmd: PlayerComman
       case 'setCssEnabled':
         macosAppearance.apply(Boolean(payload));
         break;
-      case 'setAudioOutput':
-        mediaController.applyAudioOutputDevice(typeof payload === 'string' ? payload : '');
+      case 'resyncAudioOutput':
+        mediaController.syncSystemAudioOutput();
         break;
       case 'setAudioEffects':
         if (payload && typeof payload === 'object') {
